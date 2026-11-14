@@ -49,6 +49,8 @@ pub struct Inputs {
     pub asks: super::ask_status::AskStatus,
     /// Seconds since the epoch.
     pub now: u64,
+    /// The permissions of the guest agent that the last session reported.
+    pub permissions: Option<super::permissions::Permissions>,
 }
 
 /// The counts of a connection log by verdict.
@@ -238,6 +240,9 @@ pub struct Status {
     /// Why a suspended session was suspended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suspend_reason: Option<String>,
+    /// The permissions of the guest agent, as the last session reported.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<super::permissions::Permissions>,
 }
 
 /// What the next start does, for each kind of [`Start`].
@@ -373,6 +378,7 @@ pub fn build(i: &Inputs) -> Status {
                 menu: r.menu.clone(),
                 ax: r.ax.clone(),
                 suspend_reason: r.suspend_reason.clone(),
+                permissions: i.permissions,
             }
         }
         None => Status {
@@ -408,6 +414,7 @@ pub fn build(i: &Inputs) -> Status {
             menu: None,
             ax: None,
             suspend_reason: None,
+            permissions: i.permissions,
         },
     }
 }
@@ -489,6 +496,14 @@ pub fn render(s: &Status) -> String {
     out.push('\n');
     for (row, value) in StatusRow::ALL.iter().zip(rows.iter()) {
         out.push_str(&text::status_row(text::status_label(*row), value));
+        out.push('\n');
+    }
+    if let Some(p) = &s.permissions {
+        let app = s.name.split_whitespace().next().unwrap_or(&s.name);
+        out.push_str(&text::status_row(
+            "permissions",
+            &text::permissions_row(&p.missing(), app),
+        ));
         out.push('\n');
     }
     if s.state == State::Running {
@@ -590,6 +605,7 @@ pub fn read(env: &HostEnv, name: &str, n: u32) -> Option<Inputs> {
         connections,
         asks,
         now: now_secs(),
+        permissions: super::permissions::read(&profile),
         record,
         stamp,
         profile,

@@ -312,11 +312,18 @@ pub fn allow_in(
     services: &[&str],
     csreq: impl FnOnce() -> Result<Vec<u8>>,
 ) -> Result<Patched> {
+    guarded(db, || allow_open(db, services, csreq))
+}
+
+/// Run a write `f` of the database `db`: the database must exist, and a
+/// `-wal`, `-shm` or `-journal` file that the write made goes again (a
+/// WAL with content is an error: it holds data).
+fn guarded<T>(db: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
     if !db.is_file() {
         return Err(anyhow!(text::tcc_db_missing(db)));
     }
     let before: Vec<bool> = side_files(db).iter().map(|p| p.exists()).collect();
-    let r = allow_open(db, services, csreq);
+    let r = f();
     // A side file that this write made would stay with the owner 99:99.
     let mut left = Vec::new();
     for (p, was) in side_files(db).iter().zip(before) {
@@ -329,11 +336,11 @@ pub fn allow_in(
             }
         }
     }
-    let patched = r?;
+    let out = r?;
     if let Some(p) = left.first() {
         return Err(anyhow!(text::tcc_wal_left(p)));
     }
-    Ok(patched)
+    Ok(out)
 }
 
 fn allow_open(
@@ -466,6 +473,10 @@ pub fn trust_disk(
     d?;
     Ok(patched)
 }
+
+#[path = "tcc_pin.rs"]
+mod pin;
+pub use pin::{pin, pin_disk, Pinned};
 
 #[cfg(test)]
 #[path = "tcc_tests.rs"]

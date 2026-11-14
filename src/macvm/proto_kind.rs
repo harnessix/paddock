@@ -129,6 +129,7 @@ impl Request {
                 args.len(),
                 env.len()
             ),
+            Request::AppReopen => "app.reopen".into(), // not user text
             Request::AppQuit { app, force } => {
                 let force = if *force { " (force)" } else { "" };
                 format!("app.quit {app}{force}") // not user text

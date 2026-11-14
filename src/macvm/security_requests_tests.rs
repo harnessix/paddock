@@ -71,6 +71,7 @@ pub(super) fn every_request() -> Vec<Request> {
             version: "1".into(),
         },
         Request::AgentRestart,
+        Request::AppReopen,
         Request::InputSet {
             sources: vec![],
             current: "x".into(),
@@ -129,6 +130,7 @@ pub(super) fn every_request() -> Vec<Request> {
             | Request::WindowClose { .. }
             | Request::WindowFocus { .. }
             | Request::AppLaunch { .. }
+            | Request::AppReopen
             | Request::AppQuit { .. }
             | Request::AppCopy { .. }
             | Request::ClipboardSet { .. }

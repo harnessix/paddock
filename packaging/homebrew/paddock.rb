@@ -65,8 +65,14 @@ class Paddock < Formula
     # paddock-guest is the agent inside paddock's macOS guest. A session
     # shares it read-only, and the agent in the guest replaces itself with
     # it when the versions differ, after a check of this hash. So a paddock
-    # upgrade never needs a rebuild of the golden image.
-    system "codesign", "--force", "--sign", "-", bin/"paddock-guest"
+    # upgrade never needs a rebuild of the golden image. The signature
+    # carries the identifier dev.paddock.guest and the requirement on it,
+    # as packaging/macos/build-guest.sh makes it: macOS in the guest gives
+    # the agent its Accessibility permission by that requirement, so a
+    # plain ad-hoc signature loses the permission at each update.
+    system "codesign", "--force", "--sign", "-", "--identifier", "dev.paddock.guest",
+           "-r=designated => identifier \"dev.paddock.guest\"",
+           bin/"paddock-guest"
     (bin/"paddock-guest.sha256").write("#{Digest::SHA256.file(bin/"paddock-guest").hexdigest}\n")
 
     # paddock finds the guest files here when `paddock vm setup` did not

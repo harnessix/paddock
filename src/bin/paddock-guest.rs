@@ -56,14 +56,25 @@ fn run() -> i32 {
             paddock::guest::wallpaper::set_white(std::path::Path::new(paddock::guest::SUPPORT_DIR))
         });
     let mut mac = macos::Mac::new(mtm);
-    log::info!(
-        "Accessibility {}",
-        if macos::accessibility_granted(&mac) {
-            "granted"
-        } else {
-            "not granted"
-        }
-    );
+    if macos::accessibility_granted(&mac) {
+        log::info!("Accessibility granted");
+    } else {
+        // Why: macOS gives the permission by the code requirement of the
+        // TCC row, `identifier "dev.paddock.guest"` or the hash of one
+        // build. The requirement of this binary goes to the log.
+        let argv = paddock::macvm::agent_sign::show_argv(&exe);
+        let dr = paddock::macvm::diskimage::run(&argv)
+            .ok()
+            .and_then(|(_, out, err)| {
+                paddock::macvm::tcc::designated(&out)
+                    .or_else(|| paddock::macvm::tcc::designated(&err))
+            })
+            .unwrap_or_else(|| "none".into());
+        log::warn!(
+            "Accessibility not granted: this agent's designated requirement is {dr}; the TCC row of the guest must accept it (paddock signs the agent with identifier \"{}\")",
+            paddock::macvm::tcc::IDENTIFIER
+        );
+    }
     main_loop::run(&mut mac, || {
         vsock::connect(HOST_CID, GUEST_CONTROL, Duration::from_secs(5))
     })

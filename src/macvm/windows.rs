@@ -59,6 +59,9 @@ pub enum HostEvent {
     ResignedKey(u32),
     Miniaturized(u32),
     Deminiaturized(u32),
+    /// AppKit was asked to close this host window: the guest closes the
+    /// window instead (`window.close`).
+    CloseAsked(u32),
     /// The active Space changed (`NSWorkspaceActiveSpaceDidChangeNotification`).
     SpaceChanged,
     /// The host screen set changed
@@ -253,6 +256,23 @@ define_class!(
     }
 );
 
+/// The style of a host window: borderless, as the guest draws its own
+/// frame, and for a `normal` window also miniaturizable, so that AppKit
+/// sends it to the Dock when the guest minimizes the window and brings it
+/// back from there (a borderless window without the flag ignores
+/// `miniaturize:`, and the window could not come back), and closable, so
+/// a close from AppKit reaches the delegate, which closes the guest
+/// window instead.
+fn style_mask(level: Level) -> NSWindowStyleMask {
+    if super::order::host_minimizes(level) {
+        NSWindowStyleMask::Borderless
+            | NSWindowStyleMask::Miniaturizable
+            | NSWindowStyleMask::Closable
+    } else {
+        NSWindowStyleMask::Borderless
+    }
+}
+
 impl SessionWindow {
     fn new(
         mtm: MainThreadMarker,
@@ -285,7 +305,7 @@ impl SessionWindow {
             msg_send![
                 super(this),
                 initWithContentRect: frame,
-                styleMask: NSWindowStyleMask::Borderless,
+                styleMask: style_mask(w.level),
                 backing: NSBackingStoreType::Buffered,
                 defer: false
             ]

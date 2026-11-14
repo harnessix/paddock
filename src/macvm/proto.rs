@@ -228,6 +228,10 @@ pub struct Health {
     /// step of the golden build waits for it.
     #[serde(default)]
     pub accessibility: bool,
+    /// True when the agent has the Screen Recording permission, for
+    /// computer use. An older agent does not say: false.
+    #[serde(default)]
+    pub screen_recording: bool,
     /// The guest screen is locked (`CGSSessionScreenIsLocked`).
     #[serde(default)]
     pub locked: bool,
@@ -469,6 +473,10 @@ pub enum Request {
         #[serde(default)]
         env: BTreeMap<String, String>,
     },
+    /// Ask the running app for a window, as a click on its Dock icon
+    /// does: the reopen Apple event (`kAEReopenApplication`).
+    #[serde(rename = "app.reopen")]
+    AppReopen,
     #[serde(rename = "app.quit")]
     AppQuit {
         app: String,
@@ -664,6 +672,7 @@ pub fn timeout(r: &Request) -> Duration {
         | Request::WindowClose { .. }
         | Request::WindowFocus { .. } => 2,
         Request::AppLaunch { .. } => 30,
+        Request::AppReopen => 5,
         Request::AppQuit { force: false, .. } => 60,
         Request::AppQuit { force: true, .. } => 10,
         Request::AppCopy { .. } => 300,

@@ -64,6 +64,33 @@ pub fn launch(path: &Path, args: &[String], env: &BTreeMap<String, String>) -> R
     }
 }
 
+/// The reopen event to the running app of `pid`: Launch Services opens
+/// the bundle of a running app again with `open`, which sends
+/// `kAEReopenApplication` to it, as a click on the Dock icon does. No
+/// second copy starts, and no Automation permission is asked.
+pub fn reopen(pid: u32) -> Result<(), Fail> {
+    let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32)
+    else {
+        return Err((ErrorCode::NoSuchApp, text::no_running_app(pid)));
+    };
+    let Some(path) = app.bundleURL().and_then(|u| u.path()) else {
+        return Err((ErrorCode::NoSuchApp, text::no_running_app(pid)));
+    };
+    let out = std::process::Command::new("/usr/bin/open")
+        .arg(path.to_string())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| (ErrorCode::Io, text::reopen_failed(&e.to_string())))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err((
+            ErrorCode::Io,
+            text::reopen_failed(String::from_utf8_lossy(&out.stderr).trim()),
+        ))
+    }
+}
+
 /// Ask the app to quit, or kill it on `force`. The exit shows in the
 /// process table later.
 pub fn quit(pid: u32, force: bool) -> Result<(), Fail> {

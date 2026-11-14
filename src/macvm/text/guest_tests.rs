@@ -48,6 +48,14 @@ fn launch_timeout() {
 }
 
 #[test]
+fn reopen_failed() {
+    has(
+        &t::reopen_failed("LSOpenURLsWithRole() failed"),
+        &["reopen of the app failed", "LSOpenURLsWithRole"],
+    );
+}
+
+#[test]
 fn no_running_app() {
     assert_eq!(t::no_running_app(7), "no running app with pid 7");
 }

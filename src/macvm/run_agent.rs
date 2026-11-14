@@ -15,6 +15,36 @@ use super::version::{self, paddock_version, Direction, Followup};
 use std::path::PathBuf;
 use std::time::Instant;
 
+/// The permissions of the last `health`, written to the profile when they
+/// change (`permissions.rs`).
+static PERMISSIONS: std::sync::Mutex<Option<super::permissions::Permissions>> =
+    std::sync::Mutex::new(None);
+
+impl Session<'_> {
+    /// The permissions of a `health` into the profile, for `paddock app
+    /// status` and `paddock doctor`, when they changed.
+    fn permissions_report(&mut self, h: &proto::Health) {
+        use super::permissions::{changed, write, Permissions};
+        let now = Permissions {
+            accessibility: h.accessibility,
+            screen_recording: h.screen_recording,
+            t: crate::state::now(),
+        };
+        let mut last = PERMISSIONS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = changed(*last, now) {
+            if let Err(e) = write(&self.plan.profile, &p) {
+                log::warn!("macvm: {e}");
+            }
+            *last = Some(p);
+        }
+    }
+}
+
+/// The notice of an agent without the Accessibility permission went out:
+/// once per session, and the shim runs one session.
+static NO_ACCESSIBILITY_SAID: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 impl Session<'_> {
     pub(super) fn guest_message(&mut self, ev: proto::Event) {
         if let proto::Event::Reply(r) = &ev {
@@ -36,6 +66,19 @@ impl Session<'_> {
                     self.events.record("data", &text::data_verified(v), &[]);
                 }
                 self.screen_report(h.locked, h.uptime, None);
+                self.permissions_report(&h);
+                if self.shell.dock.state().app_running != h.app_running {
+                    self.shell.dock.update(|s| s.app_running = h.app_running);
+                }
+                if super::agent_sign::should_say_no_accessibility(
+                    h.accessibility,
+                    self.update_sent.is_some(),
+                    &NO_ACCESSIBILITY_SAID,
+                ) {
+                    let line = text::agent_no_accessibility(&self.plan.app);
+                    say(&line);
+                    self.events.record("agent", &line, &[]);
+                }
                 self.write_health(&h);
             }
             proto::Event::Pong { .. } => {

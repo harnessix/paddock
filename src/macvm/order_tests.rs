@@ -536,3 +536,73 @@ fn the_title_bar_is_never_taller_than_the_window() {
     w.title_bar = Some(-3.0);
     assert_eq!(chrome_of(&w).title_bar, 0.0);
 }
+
+/// The guest minimizes a window and later brings it back; the host
+/// restores its window from the Dock; a click on the Dock icon brings
+/// back the front minimized window, or asks the app for a new window
+/// when it has none.
+#[test]
+fn minimize_restore_and_reopen_from_the_dock() {
+    let mut m = Windows::new(main());
+    m.apply(&event(&[1, 2], vec![normal(1), normal(2)], &[]));
+    assert!(!m.none_shown());
+    // The guest minimized window 1: the host window goes to the Dock.
+    let mut min = normal(1);
+    min.minimized = true;
+    let c = m.apply(&event(&[2, 1], vec![min.clone()], &[]));
+    assert!(c.contains(&Change::Minimize(1)), "{c:?}");
+    assert!(!c.contains(&Change::Close(1)));
+    // AppKit tells the host that its window went to the Dock: nothing
+    // goes back to the guest, which did it.
+    assert!(m.on_host_minimize(1, true).is_empty());
+    assert!(!m.none_shown(), "window 2 shows");
+    // The user clicks the window in the Dock: the guest window comes back.
+    assert_eq!(
+        m.on_host_minimize(1, false),
+        vec![Request::WindowRaise { id: 1 }]
+    );
+    // The guest reports it on screen: no second restore.
+    let c = m.apply(&event(&[1, 2], vec![normal(1)], &[]));
+    assert!(!c.contains(&Change::Restore(1)), "{c:?}");
+    // Both minimized: the Dock icon brings back the front one.
+    let mut min2 = normal(2);
+    min2.minimized = true;
+    m.apply(&event(&[2, 1], vec![min.clone(), min2], &[]));
+    assert!(m.none_shown());
+    assert_eq!(m.on_dock_reopen(), Reopen::Restore(2));
+    // The app closed every window: the Dock icon asks the app.
+    m.apply(&event(&[], vec![], &[1, 2]));
+    assert!(m.is_empty());
+    assert!(m.none_shown());
+    assert_eq!(m.on_dock_reopen(), Reopen::AskApp);
+    // A minimized sheet is no window to bring back on its own.
+    let mut sheet = win(9, Level::Sheet, Frame::new(120.0, 120.0, 200.0, 100.0));
+    sheet.minimized = true;
+    m.apply(&event(&[9], vec![sheet], &[]));
+    assert_eq!(m.on_dock_reopen(), Reopen::AskApp);
+}
+
+#[test]
+fn only_a_normal_window_goes_to_the_dock() {
+    assert!(host_minimizes(Level::Normal));
+    for l in [
+        Level::Floating,
+        Level::Sheet,
+        Level::Menu,
+        Level::Popover,
+        Level::Tooltip,
+    ] {
+        assert!(!host_minimizes(l), "{l:?}");
+    }
+}
+
+#[test]
+fn a_host_close_closes_the_guest_window() {
+    let mut m = Windows::new(main());
+    m.apply(&event(&[1], vec![normal(1)], &[]));
+    assert_eq!(m.on_host_close(1), vec![Request::WindowClose { id: 1 }]);
+    assert!(m.on_host_close(5).is_empty(), "no such window");
+    // The host window stays until the guest reports the window gone.
+    assert!(m.get(1).is_some());
+    assert_eq!(m.apply(&event(&[], vec![], &[1])), vec![Change::Close(1)]);
+}

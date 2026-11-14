@@ -62,6 +62,13 @@ pub fn chrome_of(w: &Window) -> Chrome {
     }
 }
 
+/// True when the host window of this level goes to the Dock with its
+/// guest window: a `normal` window. A sheet, a panel or a menu goes with
+/// its parent.
+pub fn host_minimizes(level: Level) -> bool {
+    level == Level::Normal
+}
+
 /// True when the host takes the window's full screen: a top-level
 /// `normal` window only.
 pub fn full_screen_of(w: &Window) -> bool {
@@ -108,6 +115,15 @@ pub enum Change {
     /// The title bar, the buttons, the radius or the movable and
     /// resizable flags of the window changed.
     Chrome(u32, Chrome),
+}
+
+/// What a click on the Dock icon does when no session window shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reopen {
+    /// Bring back this minimized window.
+    Restore(u32),
+    /// Send the guest app the reopen event: `app.reopen`.
+    AskApp,
 }
 
 /// The windows of the session and the fold over the events.
@@ -288,6 +304,43 @@ impl Windows {
             vec![Request::WindowMinimize { id }]
         } else {
             vec![Request::WindowRaise { id }]
+        }
+    }
+
+    /// A click on the Dock icon of the session (or `Open <App> again` of
+    /// its Dock menu) while no host window shows: the front window that
+    /// the guest minimized comes back, as AppKit does for a native app.
+    /// With no window at all, the guest app gets the reopen event
+    /// (`kAEReopenApplication`) and opens one itself.
+    pub fn on_dock_reopen(&self) -> Reopen {
+        self.order
+            .iter()
+            .find(|id| {
+                self.entries
+                    .get(id)
+                    .is_some_and(|e| e.minimized && e.parent.is_none() && e.level == Level::Normal)
+            })
+            .map(|id| Reopen::Restore(*id))
+            .unwrap_or(Reopen::AskApp)
+    }
+
+    /// True when every window of the session is minimized or there is
+    /// none: the Dock menu offers `Open <App> again` then.
+    pub fn none_shown(&self) -> bool {
+        self.entries
+            .values()
+            .filter(|e| e.parent.is_none() && e.level == Level::Normal)
+            .all(|e| e.minimized)
+    }
+
+    /// AppKit was asked to close a host window: the guest closes the
+    /// window with its close button, as the app expects (`window.close`).
+    /// The host window goes when the guest reports the window removed.
+    pub fn on_host_close(&self, id: u32) -> Vec<Request> {
+        if self.entries.contains_key(&id) {
+            vec![Request::WindowClose { id }]
+        } else {
+            Vec::new()
         }
     }
 

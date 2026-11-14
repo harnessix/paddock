@@ -219,6 +219,18 @@ fn trust_not_reported() {
 }
 
 #[test]
+fn screen_recording_missing() {
+    has(
+        &t::screen_recording_missing(),
+        &[
+            "no Screen Recording permission",
+            "Screen & System Audio Recording",
+            "paddock macvm permissions --repair",
+        ],
+    );
+}
+
+#[test]
 fn trust_offline_failed() {
     has(
         &t::trust_offline_failed("no TCC.db"),

@@ -92,3 +92,6 @@ fn a_full_screen_window_is_reported_and_its_drawn_parts_are_not() {
     assert_eq!(host.reply(req), Outcome::Ok { data: None });
     assert_eq!(agent.join().unwrap(), 0);
 }
+
+#[path = "main_loop_window_tests.rs"]
+mod window_tests;

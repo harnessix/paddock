@@ -6,7 +6,7 @@ use super::windows::{HostEvent, HostSink, SessionWindow};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol};
 use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::NSWindowDelegate;
+use objc2_app_kit::{NSWindow, NSWindowDelegate};
 use objc2_foundation::NSNotification;
 
 pub struct DelegateIvars {
@@ -49,6 +49,18 @@ define_class!(
             if let Some(id) = id_of(note) {
                 (self.ivars().sink)(HostEvent::Deminiaturized(id));
             }
+        }
+
+        /// A close of the host window (`performClose:` of an
+        /// Accessibility client, Mission Control or a script) closes the
+        /// guest window the way the app expects, with its close button;
+        /// the host window goes when the guest reports the window gone.
+        #[unsafe(method(windowShouldClose:))]
+        fn should_close(&self, sender: &NSWindow) -> bool {
+            if let Some(w) = sender.downcast_ref::<SessionWindow>() {
+                (self.ivars().sink)(HostEvent::CloseAsked(w.id()));
+            }
+            false
         }
 
         #[unsafe(method(windowDidMove:))]

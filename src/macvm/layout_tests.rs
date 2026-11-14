@@ -248,3 +248,61 @@ fn agent_share_hash_matches() {
     );
     assert!(l.other_agent_dirs("none").len() == 3);
 }
+
+/// An install's agent without the identifier: the copy in the share is
+/// signed, the share's hash file names the signed copy (the guest checks
+/// it before it updates), and the next start keeps the signed copy.
+#[test]
+fn agent_share_signs_the_copy_once() {
+    let t = tempfile::tempdir().unwrap();
+    let l = Layout::at(t.path().join("macvm"));
+    let install = t.path().join("bin");
+    std::fs::create_dir_all(&install).unwrap();
+    let bin = install.join("paddock-guest");
+    std::fs::write(&bin, b"agent of the formula").unwrap();
+    let real = sha256_file(&bin).unwrap();
+    std::fs::write(install.join("paddock-guest.sha256"), format!("{real}\n")).unwrap();
+    let mut signs = 0;
+    let mut sign = |p: &Path| {
+        signs += 1;
+        let mut b = std::fs::read(p).unwrap();
+        b.extend_from_slice(b" signed");
+        std::fs::write(p, b).unwrap();
+        Ok(true)
+    };
+    let dir = l
+        .agent_share_with(&install, "0.9.0", &mut sign)
+        .unwrap()
+        .unwrap();
+    let shared = dir.join("paddock-guest");
+    assert_eq!(
+        std::fs::read(&shared).unwrap(),
+        b"agent of the formula signed"
+    );
+    let copy = sha256_file(&shared).unwrap();
+    assert_ne!(copy, real);
+    let said = |name: &str| {
+        std::fs::read_to_string(dir.join(name))
+            .unwrap()
+            .trim()
+            .to_string()
+    };
+    assert_eq!(said("paddock-guest.sha256"), copy);
+    assert_eq!(said("paddock-guest.source.sha256"), real);
+    assert!(partials_in(&dir).is_empty());
+    // The install did not change: no new copy, no new signature.
+    l.agent_share_with(&install, "0.9.0", &mut sign).unwrap();
+    assert_eq!(signs, 1);
+    assert_eq!(sha256_file(&shared).unwrap(), copy);
+    // The install's own binary is never touched.
+    assert_eq!(sha256_file(&bin).unwrap(), real);
+    // A failed signature makes no share and leaves no partial file.
+    std::fs::write(&bin, b"agent two").unwrap();
+    std::fs::remove_file(install.join("paddock-guest.sha256")).unwrap();
+    let mut fail = |_: &Path| Err(anyhow::anyhow!("cannot sign"));
+    let e = l
+        .agent_share_with(&install, "0.9.0", &mut fail)
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("cannot sign"));
+    assert!(partials_in(&dir).is_empty());
+}

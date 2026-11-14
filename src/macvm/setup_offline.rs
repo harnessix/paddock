@@ -148,14 +148,13 @@ fn trust_offline(
         .disk_tool()
         .ok_or_else(|| anyhow!(text::offline_no_tool()))?;
     backend.shutdown(golden, password)?;
-    let agent = agent_binary(layout, opts);
-    let req = backend.agent_requirement(agent.as_deref());
-    let patched = tcc::trust_disk(
-        tool.as_mut(),
-        &golden.disk,
-        &golden.dir.join("mnt"),
-        move || req,
-    );
+    // The agent of the seed carries the identifier `dev.paddock.guest`
+    // (`agent_sign.rs`), and every row of the agent gets that requirement,
+    // not the one of the build that asked first: the permissions stay
+    // after each update of the agent.
+    let _ = (layout, opts);
+    let patched =
+        tcc::pin_disk(tool.as_mut(), &golden.disk, &golden.dir.join("mnt")).map(|p| p.allowed);
     // The guest is stopped already: the link costs one more attach, and
     // its failure is its own event, never a failure of the trust.
     let linked = offline_link::link_disk(tool.as_mut(), &golden.disk, &golden.dir.join("mnt"));

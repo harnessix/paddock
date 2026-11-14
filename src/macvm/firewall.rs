@@ -367,6 +367,36 @@ pub fn winner<'r>(rules: &'r [Rule], conn: &Conn) -> Option<&'r Rule> {
         })
 }
 
+/// The rule of the user that decides a connection whose guest process the
+/// guest proxy could not name: the most specific rule that the user made
+/// (`by = "user"`) for the app of the session, `app`, as if the app made
+/// the connection. A seed or a rule of the approver does not count, and
+/// a rule of another app does not either. `None` keeps the default of the
+/// mode for such a connection.
+pub fn user_rule_for_unknown<'r>(
+    rules: &'r [Rule],
+    app: &str,
+    host: &str,
+    port: u16,
+) -> Option<&'r Rule> {
+    if app.is_empty() {
+        return None;
+    }
+    let conn = Conn::new(app, host, port);
+    let mine: Vec<&Rule> = rules.iter().filter(|r| r.by == BY_USER).collect();
+    let best = mine
+        .iter()
+        .filter(|r| r.expires.is_none_or(|e| e > crate::state::now()) && matches(r, &conn))
+        .max_by_key(|r| {
+            (
+                specificity(r),
+                r.scope == Scope::Session,
+                r.verdict == Verdict::Deny,
+            )
+        })?;
+    Some(*best)
+}
+
 // ---- The decision ----------------------------------------------------------
 
 /// The network mode of a session on this route.

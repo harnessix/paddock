@@ -238,3 +238,55 @@ fn the_desktop_shell_and_invisible_windows_are_never_shown() {
     let snap = Snapshot::build(&l, &f, Some(1), ax);
     assert_eq!(snap.ids(), vec![1, 24]);
 }
+
+/// A window minimized in the guest is off screen in the window server
+/// list. Before, the snapshot lost it, the host closed its window, and
+/// nothing could bring it back. It stays now, marked minimized, behind
+/// the windows on screen; other off-screen windows stay out.
+#[test]
+fn a_minimized_window_off_screen_stays_in_the_snapshot() {
+    let shown = vec![raw(2, 102, "Sample Notes Helper", Some(APP), 0)];
+    let hidden = vec![
+        raw(1, 100, "Sample Notes", Some(APP), 0),
+        // Off screen, not minimized: a closed window that the app keeps.
+        raw(7, 100, "Sample Notes", Some(APP), 0),
+        // A window of another process.
+        raw(3, 200, "Safari", Some("com.apple.Safari"), 0),
+        // A panel of the app off screen.
+        raw(8, 100, "Sample Notes", Some(APP), 3),
+        // Already in the list on screen.
+        raw(2, 102, "Sample Notes Helper", Some(APP), 0),
+    ];
+    let minimized = |w: &RawWindow| AxInfo {
+        minimized: matches!(w.id, 1 | 3 | 8 | 2),
+        focused: true,
+        ..ax(w)
+    };
+    let snap = Snapshot::build_with(&shown, &hidden, &follow(false), None, minimized);
+    assert_eq!(snap.ids(), vec![2, 1]);
+    let w = snap.get(1).unwrap();
+    assert!(w.minimized);
+    assert!(!w.focused, "a minimized window is no key window");
+    assert_eq!(w.level, Level::Normal);
+    assert_eq!(w.title, "Window 1");
+    assert_eq!(snap.windows.iter().filter(|w| w.id == 2).count(), 1);
+    // The diff from the snapshot with the window on screen: a change,
+    // no removal.
+    let before = Snapshot::build(
+        &[raw(1, 100, "Sample Notes", Some(APP), 0), shown[0].clone()],
+        &follow(false),
+        None,
+        ax,
+    );
+    let ev = diff(&before, &snap).unwrap();
+    assert!(ev.removed.is_empty(), "{ev:?}");
+    assert!(ev.changed.iter().any(|w| w.id == 1 && w.minimized));
+    // Without Accessibility nothing tells a minimized window: it stays out.
+    let blind = Snapshot::build_with(&shown, &hidden, &follow(false), None, |_| AxInfo::default());
+    assert_eq!(blind.ids(), vec![2]);
+    // Without an app nothing off screen is followed.
+    let none = Follow::default();
+    assert!(Snapshot::build_with(&[], &hidden, &none, None, minimized)
+        .windows
+        .is_empty());
+}

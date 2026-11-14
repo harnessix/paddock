@@ -32,6 +32,11 @@ pub fn launch_timeout(path: &Path, wait: Duration) -> String {
     )
 }
 
+/// `app.reopen`: `open` of the running app failed.
+pub fn reopen_failed(detail: &str) -> String {
+    format!("the reopen of the app failed: open: {detail}")
+}
+
 pub fn no_running_app(pid: u32) -> String {
     format!("no running app with pid {pid}")
 }

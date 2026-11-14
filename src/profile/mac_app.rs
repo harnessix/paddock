@@ -24,6 +24,12 @@ pub struct MacApp {
     /// plain login asks nothing. The user's own rules win over them.
     #[serde(default)]
     pub seed_hosts: Vec<String>,
+    /// A known issue of the app in paddock's macOS guest, in plain words
+    /// for the user: `paddock app run` prints it once with the start
+    /// lines of a guest session. The text lives in the profile, so a fix
+    /// of the app removes it without a paddock release.
+    #[serde(default)]
+    pub guest_notice: Option<String>,
 }
 
 /// `[macos]` of a harness profile: the backend choice of a terminal run on

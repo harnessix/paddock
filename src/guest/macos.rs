@@ -95,6 +95,33 @@ impl Mac {
 /// without the desktop elements. `bundle` gives the bundle id of a pid.
 pub fn window_list(bundle: &mut dyn FnMut(u32) -> Option<String>) -> Vec<RawWindow> {
     let opts = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+    list_of(opts, &mut |_, _| true, bundle)
+}
+
+/// The windows of `pids` that the window server lists off screen
+/// (`kCGWindowIsOnscreen` false): a minimized window is one.
+pub fn hidden_list(
+    pids: &BTreeSet<u32>,
+    bundle: &mut dyn FnMut(u32) -> Option<String>,
+) -> Vec<RawWindow> {
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    let opts = CGWindowListOption::OptionAll | CGWindowListOption::ExcludeDesktopElements;
+    list_of(
+        opts,
+        &mut |pid, on_screen| !on_screen && pids.contains(&pid),
+        bundle,
+    )
+}
+
+/// The window server list with `opts`, the entries that `keep` takes by
+/// their pid and their `kCGWindowIsOnscreen`.
+fn list_of(
+    opts: CGWindowListOption,
+    keep: &mut dyn FnMut(u32, bool) -> bool,
+    bundle: &mut dyn FnMut(u32) -> Option<String>,
+) -> Vec<RawWindow> {
     let Some(list) = CGWindowListCopyWindowInfo(opts, 0) else {
         return Vec::new();
     };
@@ -129,6 +156,10 @@ pub fn window_list(bundle: &mut dyn FnMut(u32) -> Option<String>) -> Vec<RawWind
                 .unwrap_or(0.0)
         };
         let pid = pid as u32;
+        let on_screen = num(&d, ns_string!("kCGWindowIsOnscreen")).is_some_and(|v| v != 0.0);
+        if !keep(pid, on_screen) {
+            continue;
+        }
         out.push(RawWindow {
             id: id as u32,
             pid,
@@ -277,6 +308,7 @@ impl Platform for Mac {
             data_disk_free: data::free_bytes(),
             input_source: input::current(),
             accessibility: ax::trusted_now(),
+            screen_recording: super::computer_macos::screen_recording_granted(),
         }
     }
 
@@ -288,6 +320,10 @@ impl Platform for Mac {
 
     fn raw_windows(&mut self) -> Vec<RawWindow> {
         window_list(&mut |pid| self.bundle(pid))
+    }
+
+    fn hidden_windows(&mut self, pids: &BTreeSet<u32>) -> Vec<RawWindow> {
+        hidden_list(pids, &mut |pid| self.bundle(pid))
     }
 
     fn procs(&mut self) -> ProcTable {
@@ -328,6 +364,10 @@ impl Platform for Mac {
 
     fn quit(&mut self, pid: u32, force: bool) -> Result<(), Fail> {
         apps_macos::quit(pid, force)
+    }
+
+    fn reopen(&mut self, pid: u32) -> Result<(), Fail> {
+        apps_macos::reopen(pid)
     }
 
     fn crash_report(&mut self, pid: u32, since: SystemTime) -> Option<PathBuf> {
