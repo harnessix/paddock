@@ -626,6 +626,25 @@ pub fn cmd(env: &HostEnv, name: &str, n: u32, json: bool) -> anyhow::Result<i32>
     let Some(inputs) = read(env, name, n) else {
         anyhow::bail!(text::bad_app_name(name));
     };
+    // The Seatbelt route: the state of the Seatbelt runs (app/sbxstate.rs).
+    let routes =
+        (cfg!(target_os = "macos") || json).then(|| crate::app::routes_on_this_mac(env, name));
+    if let Some(r) = routes
+        .as_ref()
+        .filter(|_| cfg!(target_os = "macos") && n == super::instance::FIRST)
+    {
+        use crate::app::sbxstate;
+        let runs = sbxstate::runs_here(env, name);
+        if sbxstate::shows_seatbelt(r.backend, runs.len(), inputs.record.is_some()) {
+            let s = sbxstate::status(name, &runs.iter().collect::<Vec<_>>(), now_secs());
+            if json {
+                println!("{}", serde_json::to_string_pretty(&sbxstate::json(&s, r))?);
+            } else {
+                print!("{}", sbxstate::render(&s));
+            }
+            return Ok(0);
+        }
+    }
     // An app that never ran in the guest still has routes: with --json it
     // gets the status of a profile that never started (app-routes-v1).
     let known =
@@ -638,7 +657,7 @@ pub fn cmd(env: &HostEnv, name: &str, n: u32, json: bool) -> anyhow::Result<i32>
     if json {
         let mut v = serde_json::to_value(&status)?;
         super::grants_cli::extend_status(&mut v, &inputs.profile, inputs.record.as_ref());
-        let routes = serde_json::to_value(crate::app::routes_on_this_mac(env, name))?;
+        let routes = serde_json::to_value(routes.expect("routes with --json"))?;
         for k in ["backend", "backend_saved", "routes"] {
             v[k] = routes[k].clone();
         }

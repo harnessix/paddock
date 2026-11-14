@@ -55,6 +55,7 @@ fn kind_word_is_the_serde_tag() {
             state: SessionState::Running,
             phase: None,
             text: String::new(),
+            backend: None,
         }),
         Event::Question(Question {
             state: QuestionState::Open,

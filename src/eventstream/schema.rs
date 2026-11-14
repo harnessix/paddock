@@ -99,7 +99,7 @@ pub const KINDS: [&str; 9] = [
     "device_call",
 ];
 
-/// The state of an app session in the macOS guest.
+/// The state of an app session in the macOS guest or under Seatbelt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionState {
@@ -126,6 +126,11 @@ pub struct Session {
     /// The line of the event log, as paddock wrote it.
     #[serde(default)]
     pub text: String,
+    /// `seatbelt` for an app that runs under Seatbelt on the Mac itself
+    /// (app/sbxstate.rs): its sessions are only `running`, then `stopped`
+    /// or `error`. Absent for a session of the macOS guest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<String>,
 }
 
 /// What happened to a firewall question.

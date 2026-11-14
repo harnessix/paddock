@@ -1,0 +1,3 @@
+- Fix: On macOS, `paddock app status NAME` and `paddock app list` show an app that runs under Seatbelt as `running`, with its process and start time. Before, they read only the macOS guest and showed the app as `stopped`. For the Seatbelt route, the facts of the guest (`next_start`, `golden`, `host`, `data`) are null in the JSON.
+- Fix: `paddock app stop NAME` stops every Seatbelt run of the app and says how many runs it stopped. If the paddock process of a run is gone, the stop removes the run folder and the sockets of the run.
+- New: The `session` lines of `paddock events --follow --json` tell when an app under Seatbelt starts and ends. These lines have `"backend":"seatbelt"`.

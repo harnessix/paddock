@@ -356,6 +356,7 @@ pub fn tcp_relay(socket: &Path) -> Result<u16> {
 #[cfg(target_os = "macos")]
 pub fn run_app(env: &HostEnv, o: &crate::app::AppOptions) -> Result<i32> {
     use crate::build::{self, Options};
+    use crate::eventstream::schema::SessionState;
     use crate::manifest::Manifest;
     use crate::spec::GuiMode;
     use std::process::Command;
@@ -575,11 +576,22 @@ pub fn run_app(env: &HostEnv, o: &crate::app::AppOptions) -> Result<i32> {
     if let Err(e) = running.register(env) {
         log::warn!("cannot register the running sandbox: {e:#}");
     }
+    // The launcher learns the start and the end (app/sbxstate.rs).
+    use crate::app::sbxstate;
+    crate::eventstream::publish(
+        env,
+        sbxstate::session_event(&o.name, SessionState::Running, "started under Seatbelt"),
+    );
     crate::mark::spawn(env);
     let status = child.wait()?;
     drop(devices);
     let _ = std::fs::remove_dir_all(&run_dir);
     crate::sockpath::remove_run_sockets(&env.paddock_run(), env.uid, &spec.id);
+    {
+        use std::os::unix::process::ExitStatusExt;
+        let end = sbxstate::end_event(&o.name, status.code(), status.signal());
+        crate::eventstream::publish(env, end);
+    }
     let _ = std::fs::remove_dir_all(&tmp);
     if let Some(w) = &built.worktree {
         eprintln!("\n{}", crate::worktree::finish(env, w).0);

@@ -67,13 +67,17 @@ fn profiles_json(env: &HostEnv) -> serde_json::Value {
         env,
         std::path::Path::new(paddock::macvm::host_app::SYSTEM_ROOT),
         &app::system_reader,
+        cfg!(target_os = "macos"),
     )
 }
 
+/// `seatbelt`: the status of an app on the Seatbelt route comes from its
+/// Seatbelt runs (app/sbxstate.rs). Only macOS has them.
 fn profiles_json_at(
     env: &HostEnv,
     app_root: &std::path::Path,
     read: &dyn Fn(&std::path::Path) -> Result<String>,
+    seatbelt: bool,
 ) -> serde_json::Value {
     use paddock::macvm::{golden, host, host_app, layout::Layout, status};
     use std::collections::BTreeMap;
@@ -124,6 +128,7 @@ fn profiles_json_at(
             bundles.insert(name, b);
         }
     }
+    let runs = paddock::state::Running::list(env);
     let profiles: Vec<_> = all
         .into_iter()
         .map(|((name, home), dir)| {
@@ -142,6 +147,19 @@ fn profiles_json_at(
                 .unwrap_or_else(|| name.clone());
             let facts = app::facts_of(app_root, env, &name, profile.as_ref(), cfg.as_ref(), read);
             let routes = app::routes(&label, &facts);
+            let guest_live = status.as_ref().is_some_and(|s| {
+                matches!(s.state, status::State::Running | status::State::Suspended)
+            });
+            let sbx = app::sbxstate::runs_of(&runs, &name, &paddock::state::alive);
+            let status = if seatbelt
+                && home == host::DEFAULT_HOME
+                && app::sbxstate::shows_seatbelt(routes.backend, sbx.len(), guest_live)
+            {
+                serde_json::to_value(app::sbxstate::status(&name, &sbx, paddock::state::now()))
+                    .unwrap_or_default()
+            } else {
+                serde_json::to_value(&status).unwrap_or_default()
+            };
             let launcher = b.is_some_and(|b| {
                 paddock::launchers::macapp::launcher_path(env, &b.display_name).exists()
             });
@@ -183,7 +201,7 @@ mod tests {
             1,
             Default::default(),
         );
-        let encoded = super::profiles_json_at(&env, t.path(), &no_codesign).to_string();
+        let encoded = super::profiles_json_at(&env, t.path(), &no_codesign, false).to_string();
         let value: serde_json::Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(value["v"], 1);
         assert_eq!(value["profiles"], serde_json::json!([]));
@@ -231,7 +249,7 @@ mod tests {
         let other = layout.profile("old-app", "work");
         std::fs::create_dir_all(&other.dir).unwrap();
         let v: serde_json::Value = serde_json::from_str(
-            &super::profiles_json_at(&env, t.path(), &no_codesign).to_string(),
+            &super::profiles_json_at(&env, t.path(), &no_codesign, false).to_string(),
         )
         .unwrap();
         assert_eq!(v["v"], 1);
@@ -275,7 +293,7 @@ mod tests {
         assert_eq!(routes[1]["issue"], serde_json::Value::Null);
         // The bundle goes: the app stays listed, blocked with the line.
         std::fs::remove_dir_all(p.join("Notes.app")).unwrap();
-        let v = super::profiles_json_at(&env, t.path(), &no_codesign);
+        let v = super::profiles_json_at(&env, t.path(), &no_codesign, false);
         let notes = v["profiles"]
             .as_array()
             .unwrap()
@@ -323,7 +341,7 @@ mod tests {
         // The fake binary holds the entitlements that the fake codesign reads.
         let codesign = |exe: &Path| -> Result<String> { Ok(std::fs::read_to_string(exe)?) };
         let chatgpt = |read: &dyn Fn(&Path) -> Result<String>| {
-            let v = super::profiles_json_at(&env, p, read);
+            let v = super::profiles_json_at(&env, p, read, false);
             v["profiles"]
                 .as_array()
                 .unwrap()
@@ -407,5 +425,95 @@ mod tests {
         };
         assert_eq!(keys(&fixture), keys(&got));
         assert_eq!(keys(&fixture["routes"][0]), keys(&got["routes"][0]));
+    }
+
+    /// An app on the Seatbelt route shows the state of its Seatbelt runs
+    /// in the list: running with two runs, stopped when the record of a
+    /// run names a process that is gone. The facts of the guest are null.
+    #[test]
+    fn a_seatbelt_app_shows_its_runs_in_the_list() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path();
+        let env = paddock::env::HostEnv::from_parts(
+            p.join("home"),
+            "test".into(),
+            1,
+            1,
+            [
+                (
+                    "XDG_DATA_HOME".to_string(),
+                    p.join("data").display().to_string(),
+                ),
+                (
+                    "XDG_CONFIG_HOME".to_string(),
+                    p.join("config").display().to_string(),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let app = p.join("Notes.app/Contents");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(
+            app.join("Info.plist"),
+            "<plist><dict><key>CFBundleName</key><string>Notes</string><key>CFBundleShortVersionString</key><string>2.0</string></dict></plist>",
+        )
+        .unwrap();
+        std::fs::create_dir_all(p.join("config/paddock")).unwrap();
+        std::fs::write(
+            p.join("config/paddock/config.toml"),
+            format!(
+                "[apps.notes]\nbundle = \"{}\"\n",
+                p.join("Notes.app").display()
+            ),
+        )
+        .unwrap();
+        let run = |id: &str, pid: u32, started: u64| {
+            let r: paddock::state::Running = serde_json::from_value(serde_json::json!({
+                "id": id, "harness": "notes", "project": "/Users/demo/src/demo",
+                "backend": "seatbelt", "network": "localhost", "gui": "app",
+                "pid": pid, "started": started, "host_pid": pid,
+            }))
+            .unwrap();
+            r.register(&env).unwrap();
+        };
+        let notes = |v: serde_json::Value| {
+            v["profiles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["name"] == "notes")
+                .cloned()
+                .expect("the added app")
+        };
+        let me = std::process::id();
+        // No run: stopped, with no guest facts.
+        let n = notes(super::profiles_json_at(&env, p, &no_codesign, true));
+        assert_eq!(n["backend"], "seatbelt");
+        assert_eq!(n["status"]["state"], "stopped");
+        for k in ["pid", "next_start", "golden", "host", "data"] {
+            assert_eq!(n["status"][k], serde_json::Value::Null, "{k}");
+        }
+        // Two runs: running, with the pid and the start of the older one.
+        run("demo-b", me, 200);
+        run("demo-a", me, 100);
+        let n = notes(super::profiles_json_at(&env, p, &no_codesign, true));
+        assert_eq!(n["status"]["state"], "running");
+        assert_eq!(n["status"]["pid"], me);
+        assert_eq!(n["status"]["started"], 100);
+        assert_eq!(n["status"]["runs"].as_array().unwrap().len(), 2);
+        assert_eq!(n["status"]["next_start"], serde_json::Value::Null);
+        // The same list without Seatbelt (not macOS) keeps the guest status.
+        let n = notes(super::profiles_json_at(&env, p, &no_codesign, false));
+        assert_eq!(n["status"]["state"], "never_started");
+        // Both runs ended without their cleanup: their records stay, their
+        // processes are gone.
+        for id in ["demo-a", "demo-b"] {
+            std::fs::remove_dir_all(env.paddock_run().join(id)).unwrap();
+        }
+        run("demo-c", 0x3fff_fff0, 300);
+        let n = notes(super::profiles_json_at(&env, p, &no_codesign, true));
+        assert_eq!(n["status"]["state"], "stopped");
+        assert_eq!(n["status"]["runs"], serde_json::json!([]));
     }
 }

@@ -20,6 +20,11 @@ use crate::profile::{Profile, Unavailable};
 use anyhow::{bail, Result};
 use serde::Serialize;
 
+/// The state of an app under Seatbelt, for `paddock app status`, `list`
+/// and `stop`.
+#[path = "sbxstate.rs"]
+pub mod sbxstate;
+
 /// Which route `paddock app run NAME` takes on macOS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MacRoute {
