@@ -46,6 +46,20 @@ fn fake_bundle(t: &Path, name: &str, electron: bool) -> PathBuf {
 }
 
 #[test]
+fn a_chromium_app_with_a_renamed_framework_counts_as_electron() {
+    let t = tempfile::tempdir().unwrap();
+    let app = fake_bundle(t.path(), "ChatGPT", false);
+    let fw = app.join("Contents/Frameworks/Codex Framework.framework/Resources");
+    std::fs::create_dir_all(&fw).unwrap();
+    assert!(
+        !is_electron(&app),
+        "a framework without Chromium's data is not one"
+    );
+    std::fs::write(fw.join("icudtl.dat"), b"").unwrap();
+    assert!(is_electron(&app));
+}
+
+#[test]
 fn finds_the_binary_and_electron() {
     let t = tempfile::tempdir().unwrap();
     let code = fake_bundle(t.path(), "Code", true);

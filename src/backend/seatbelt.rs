@@ -95,11 +95,22 @@ pub fn bundle_exe(bundle: &Path) -> Result<PathBuf> {
     }
 }
 
-/// An Electron app has the Electron framework in its bundle.
+/// An Electron or other Chromium app: a framework in its bundle holds
+/// Chromium's ICU data. The framework of Electron is `Electron
+/// Framework.framework`, but a vendor can rename it (ChatGPT has `Codex
+/// Framework.framework`), and such an app needs the same arguments.
 pub fn is_electron(bundle: &Path) -> bool {
-    bundle
-        .join("Contents/Frameworks/Electron Framework.framework")
-        .is_dir()
+    let frameworks = bundle.join("Contents/Frameworks");
+    if frameworks.join("Electron Framework.framework").is_dir() {
+        return true;
+    }
+    std::fs::read_dir(&frameworks)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "framework"))
+        .any(|p| p.join("Resources/icudtl.dat").is_file())
 }
 
 /// The entitlements of a signed binary, from its code signature.
