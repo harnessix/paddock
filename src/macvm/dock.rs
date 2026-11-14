@@ -34,8 +34,12 @@ pub enum DockAction {
     About,
     Hide,
     FirewallRules,
-    /// `Open <App> again`, shown after the app exited.
+    /// `Open <App> again`, shown after the app exited, and while the app
+    /// runs with no window that shows: it brings back a minimized window,
+    /// or asks the app for a new one.
     OpenAgain,
+    /// A click on the Dock icon while no session window shows.
+    Reopen,
     RestartAgent,
     /// `Restart guest`, shown after 30 s without health.
     RestartGuest,
@@ -55,9 +59,21 @@ pub struct DockState {
     pub silent: bool,
     /// The windows, front first.
     pub windows: Vec<(u32, String)>,
+    /// No window of the app shows: each is minimized, or there is none.
+    pub none_shown: bool,
+    /// The app runs in the guest, by the last `health`.
+    pub app_running: bool,
     /// The session is suspended: the menu offers `Resume`, a click on the
     /// icon resumes it.
     pub suspended: bool,
+}
+
+impl DockState {
+    /// `Open <App> again` is in the menu: after the app exited, and while
+    /// it runs with no window that shows.
+    pub fn offers_open_again(&self) -> bool {
+        self.app_exited || (self.none_shown && self.app_running)
+    }
 }
 
 /// The tags of the fixed entries.
@@ -120,6 +136,11 @@ define_class!(
                 (self.ivars().sink)(HostEvent::Dock(DockAction::Resume));
             } else if !visible && self.ivars().state.borrow().app_exited {
                 (self.ivars().sink)(HostEvent::Dock(DockAction::OpenAgain));
+            } else if !visible && self.ivars().state.borrow().app_running {
+                // A minimized window comes back, or the guest app gets
+                // the reopen event and opens a window, as macOS does for
+                // a native app.
+                (self.ivars().sink)(HostEvent::Dock(DockAction::Reopen));
             }
             // AppKit unminimizes nothing of its own: the session's windows
             // follow the guest.
@@ -506,7 +527,7 @@ impl AppDelegate {
         if !state.windows.is_empty() {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
         }
-        if state.app_exited {
+        if state.offers_open_again() {
             self.item(
                 &menu,
                 &text::open_again(&state.app),

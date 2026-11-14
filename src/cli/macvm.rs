@@ -66,6 +66,18 @@ pub(crate) enum MacvmCmd {
         #[arg(long, short = 'y')]
         yes: bool,
     },
+    /// Show the permissions of the guest agent (Accessibility and Screen
+    /// Recording) that the last session of each profile reported. With
+    /// --repair, set them again on the stopped disks: the golden (without
+    /// NAME) and each stopped profile, whose next start is a cold boot.
+    /// The data disks stay as they are.
+    Permissions {
+        /// Only the profiles of this app.
+        name: Option<String>,
+        /// Set the permissions again, offline. Quit the app first.
+        #[arg(long)]
+        repair: bool,
+    },
     /// Show the golden, the host version, the profiles and the sessions.
     Status {
         #[arg(long)]
@@ -133,6 +145,9 @@ pub(crate) fn run(env: &HostEnv, cmd: MacvmCmd) -> Result<i32> {
         ),
         MacvmCmd::Update { ipsw, yes, force } => update_cmd(env, &layout, ipsw, yes, force),
         MacvmCmd::Rollback { yes } => rollback_cmd(env, &layout, yes),
+        MacvmCmd::Permissions { name, repair } => {
+            paddock::macvm::permissions::cmd(env, name.as_deref(), repair)
+        }
         MacvmCmd::Status { json } => {
             let host = host_version();
             if json {

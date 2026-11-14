@@ -15,8 +15,8 @@ use objc2_application_services::{
     AXObserver, AXUIElement, AXValue, AXValueType,
 };
 use objc2_core_foundation::{
-    kCFBooleanTrue, kCFRunLoopCommonModes, CFArray, CFBoolean, CFDictionary, CFRetained, CFRunLoop,
-    CFString, CFType, CGPoint, CGSize,
+    kCFBooleanFalse, kCFBooleanTrue, kCFRunLoopCommonModes, CFArray, CFBoolean, CFDictionary,
+    CFRetained, CFRunLoop, CFString, CFType, CGPoint, CGSize,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::c_void;
@@ -397,6 +397,16 @@ impl Ax {
                 r
             }
             WindowOp::Raise | WindowOp::Focus => {
+                // A window minimized in the guest comes back first: the
+                // host restored its window from the Dock.
+                if bool_attr(&el, "AXMinimized").unwrap_or(false) {
+                    if let Some(f) = unsafe { kCFBooleanFalse } {
+                        // SAFETY: a valid attribute name and value.
+                        let _ = unsafe {
+                            el.set_attribute_value(&CFString::from_static_str("AXMinimized"), f)
+                        };
+                    }
+                }
                 // SAFETY: a valid action name.
                 let r = unsafe { el.perform_action(&CFString::from_static_str("AXRaise")) };
                 if let Some(app) =
@@ -405,6 +415,17 @@ impl Ax {
                     app.activateWithOptions(NSApplicationActivationOptions::empty());
                 }
                 r
+            }
+            WindowOp::FullScreen(on) => {
+                // SAFETY: constants of Core Foundation.
+                let v: &CFBoolean = if on {
+                    unsafe { kCFBooleanTrue }
+                } else {
+                    unsafe { kCFBooleanFalse }
+                }
+                .ok_or((ErrorCode::Internal, "no kCFBoolean".into()))?;
+                // SAFETY: a valid attribute name and value.
+                unsafe { el.set_attribute_value(&CFString::from_static_str("AXFullScreen"), v) }
             }
             WindowOp::Minimize => {
                 // SAFETY: a constant of Core Foundation.

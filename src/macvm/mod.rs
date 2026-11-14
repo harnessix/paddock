@@ -15,6 +15,7 @@
 //! in `run.rs`, `windows.rs`, `dock.rs`, `ax_host.rs` and the `vz_mac*`
 //! files, macOS only.
 
+pub mod agent_sign;
 pub mod apart;
 pub mod apfs;
 #[cfg(test)]
@@ -94,6 +95,7 @@ pub mod pair;
 #[cfg(target_os = "macos")]
 pub mod pasteboard;
 pub mod pause;
+pub mod permissions;
 pub mod place;
 pub mod proto;
 pub mod proto_files;

@@ -86,7 +86,9 @@ pub(super) enum Step {
     /// The agent dialed in and got the token.
     Hello,
     /// A health report, with the Accessibility permission or not.
-    Health(bool),
+    /// A health report: the Accessibility and the Screen Recording
+    /// permission of the agent.
+    Health(bool, bool),
     Reply(proto::Reply),
     /// The `Continue` button.
     Continue,
@@ -143,6 +145,7 @@ impl VzBackend {
         let booted = Instant::now();
         let mut late = false;
         let mut asked = false;
+        let mut screen_said = false;
         loop {
             if self.progress.finished() {
                 return Ok(End::Done);
@@ -159,9 +162,13 @@ impl VzBackend {
             match self.pump(Duration::from_millis(200)) {
                 Step::Nothing | Step::Reply(_) | Step::Password(_) => {}
                 Step::Hello => self.signal(golden, Signal::Hello),
-                Step::Health(a) => {
+                Step::Health(a, screen) => {
                     self.signal(golden, Signal::Health(a));
                     asked |= self.session.as_ref().is_some_and(|s| s.hello.is_some());
+                    if a && !screen && !screen_said {
+                        screen_said = true;
+                        println!("{}", text::screen_recording_missing());
+                    }
                 }
                 // The button stands in for the agent: each press ends the
                 // next wait (account, seed, Accessibility).
@@ -221,8 +228,12 @@ impl VzBackend {
                 return Ok(Some(false));
             }
             match self.pump(Duration::from_millis(200)) {
-                Step::Health(a) if self.session.as_ref().is_some_and(|s| s.hello.is_some()) => {
-                    if a {
+                // The golden is trusted when the agent has both permissions
+                // that it needs: Accessibility and Screen Recording.
+                Step::Health(a, screen)
+                    if self.session.as_ref().is_some_and(|s| s.hello.is_some()) =>
+                {
+                    if a && screen {
                         self.signal(golden, Signal::Health(true));
                         return Ok(Some(true));
                     }
@@ -427,7 +438,7 @@ impl VzBackend {
                 self.signal(golden, Signal::Hello);
                 None
             }
-            Step::Health(a) => {
+            Step::Health(a, _) => {
                 self.signal(golden, Signal::Health(a));
                 None
             }
@@ -705,7 +716,7 @@ impl Session {
                 self.hello = Some(h);
                 Step::Hello
             }
-            proto::Event::Health(h) => Step::Health(h.accessibility),
+            proto::Event::Health(h) => Step::Health(h.accessibility, h.screen_recording),
             proto::Event::Reply(r) => {
                 if let Some(agent) = self.agent.as_mut() {
                     agent.take(r.req);

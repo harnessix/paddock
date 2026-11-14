@@ -6,8 +6,9 @@
 //! `netstat` line parser of the fallback. The macOS parts read
 //! `net.inet.tcp.pcblist_n` (`so_e_pid` names the process of a loopback
 //! connection; `so_last_pid` is 0 there), fall back to
-//! `netstat -anv`, read the path with `proc_pidpath`, and ask the Security
-//! framework for the signature.
+//! the open files of each process of the agent's user (`proc_pidfdinfo`,
+//! as `lsof`), then `netstat -anv`, read the path with `proc_pidpath`, and
+//! ask the Security framework for the signature.
 
 #[cfg(target_os = "macos")]
 use crate::macvm::proto::Identity;
@@ -161,6 +162,111 @@ pub fn pcblist_find(buf: &[u8], port: u16) -> Option<u32> {
     None
 }
 
+/// `struct socket_fdinfo` of `<sys/proc_info.h>`, as `proc_pidfdinfo`
+/// with `PROC_PIDFDSOCKETINFO` fills it: a `proc_fileinfo` of 24 bytes,
+/// then `socket_info` with `vinfo_stat` (136 bytes), two handles, type,
+/// protocol and family (`soi_family` at 24 + 160), the shorts, the two
+/// `sockbuf_info` of 24 bytes, `soi_kind` (24 + 232) and the union of
+/// `in_sockinfo` at 24 + 240: `insi_fport`, then `insi_lport`, each an
+/// `int` that holds the port in network order. `lsof` reads the same.
+pub const FDINFO_FAMILY: usize = 24 + 160;
+pub const FDINFO_KIND: usize = 24 + 232;
+pub const FDINFO_FPORT: usize = 24 + 240;
+pub const FDINFO_LPORT: usize = 24 + 244;
+/// The buffer for one `socket_fdinfo`: larger than the structure.
+pub const FDINFO_BUF: usize = 2048;
+/// `AF_INET` and `AF_INET6` of macOS.
+const AF_INET: i32 = 2;
+const AF_INET6: i32 = 30;
+/// `SOCKINFO_IN` and `SOCKINFO_TCP`.
+const SOCKINFO_IN: i32 = 1;
+const SOCKINFO_TCP: i32 = 2;
+
+/// The local and the foreign port of an Internet socket in a
+/// `socket_fdinfo` buffer, or `None` for another kind of socket or a
+/// short buffer.
+pub fn fdinfo_ports(buf: &[u8]) -> Option<(u16, u16)> {
+    let i32_at = |o: usize| {
+        buf.get(o..o + 4)
+            .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let port_at = |o: usize| buf.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+    let family = i32_at(FDINFO_FAMILY)?;
+    let kind = i32_at(FDINFO_KIND)?;
+    if !matches!(family, AF_INET | AF_INET6) || !matches!(kind, SOCKINFO_IN | SOCKINFO_TCP) {
+        return None;
+    }
+    Some((port_at(FDINFO_LPORT)?, port_at(FDINFO_FPORT)?))
+}
+
+/// The process that holds the client side of a loopback connection, by
+/// the open files of each process, as `lsof` finds it: the socket whose
+/// local port is `local` and whose foreign port is `remote` (the proxy
+/// port). `fds` gives the socket descriptors of a pid, `info` the
+/// `socket_fdinfo` of one. The kernel gives the files of the processes of
+/// the agent's own user, so this finds the app and its helpers, also when
+/// the socket list of the system names no process.
+pub fn find_by_fds(
+    pids: impl IntoIterator<Item = u32>,
+    mut fds: impl FnMut(u32) -> Vec<i32>,
+    mut info: impl FnMut(u32, i32) -> Option<Vec<u8>>,
+    local: u16,
+    remote: u16,
+) -> Option<u32> {
+    for pid in pids {
+        if pid == 0 {
+            continue;
+        }
+        for fd in fds(pid) {
+            let Some(buf) = info(pid, fd) else {
+                continue;
+            };
+            if fdinfo_ports(&buf) == Some((local, remote)) {
+                return Some(pid);
+            }
+        }
+    }
+    None
+}
+
+/// Which way the lookup named the process, or why it could not: for the
+/// one line of the guest log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Found {
+    Pcblist(u32),
+    Files(u32),
+    Netstat(u32),
+    /// No way named it: the socket list of the system gave no pid, no
+    /// process of the agent's user holds the socket, and `netstat` named
+    /// none either. A process of another user (a daemon of the system)
+    /// stays unknown.
+    Nothing,
+}
+
+impl Found {
+    pub fn pid(self) -> Option<u32> {
+        match self {
+            Found::Pcblist(p) | Found::Files(p) | Found::Netstat(p) => Some(p),
+            Found::Nothing => None,
+        }
+    }
+}
+
+/// The ways in order, each tried only when the one before found nothing.
+pub fn first_found(
+    pcblist: impl FnOnce() -> Option<u32>,
+    files: impl FnOnce() -> Option<u32>,
+    netstat: impl FnOnce() -> Option<u32>,
+) -> Found {
+    if let Some(p) = pcblist() {
+        return Found::Pcblist(p);
+    }
+    if let Some(p) = files() {
+        return Found::Files(p);
+    }
+    netstat().map(Found::Netstat).unwrap_or(Found::Nothing)
+}
+
 /// The identity of the process behind a loopback connection from
 /// `local_port` of the client side.
 #[cfg(target_os = "macos")]
@@ -195,17 +301,40 @@ pub fn lookup(local_port: u16) -> Identity {
     }
 }
 
-/// The pid behind the local port of a TCP connection: `pcblist_n` first,
-/// `netstat` second.
+/// The pid behind the local port of a TCP connection to the proxy:
+/// `pcblist_n` first, the open files of the processes second, `netstat`
+/// third. The first miss of a session and each way that worked after a
+/// miss go to the guest log once.
 #[cfg(target_os = "macos")]
 pub fn peer_pid(local_port: u16) -> Option<u32> {
-    macos::pcblist_pid(local_port).or_else(|| {
-        let out = std::process::Command::new("/usr/sbin/netstat")
-            .args(["-anv", "-p", "tcp"])
-            .output()
-            .ok()?;
-        parse_netstat(&String::from_utf8_lossy(&out.stdout), local_port)
-    })
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static SAID: AtomicU8 = AtomicU8::new(0);
+    let found = first_found(
+        || macos::pcblist_pid(local_port),
+        || macos::files_pid(local_port, super::proxy::PORT),
+        || {
+            let out = std::process::Command::new("/usr/sbin/netstat")
+                .args(["-anv", "-p", "tcp"])
+                .output()
+                .ok()?;
+            parse_netstat(&String::from_utf8_lossy(&out.stdout), local_port)
+        },
+    );
+    let bit = match found {
+        Found::Pcblist(_) => 0,
+        Found::Files(_) => 1,
+        Found::Netstat(_) => 2,
+        Found::Nothing => 4,
+    };
+    if bit != 0 && SAID.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+        match found {
+            Found::Nothing => log::warn!(
+                "proxy: no process for the connection from port {local_port}: the socket list gave no pid, no process of this user holds the socket, and netstat named none"
+            ),
+            other => log::info!("proxy: the socket list gave no pid; found {other:?}"),
+        }
+    }
+    found.pid()
 }
 
 #[cfg(target_os = "macos")]
@@ -250,6 +379,85 @@ mod macos {
         }
         buf.truncate(len2);
         super::pcblist_find(&buf, port)
+    }
+
+    /// `PROC_PIDFDSOCKETINFO` of `<sys/proc_info.h>`.
+    const PROC_PIDFDSOCKETINFO: i32 = 3;
+
+    /// The pid that holds the socket from `local` to `remote`, by the open
+    /// files of every process: see [`super::find_by_fds`]. The pid of the
+    /// last match is tried first.
+    pub fn files_pid(local: u16, remote: u16) -> Option<u32> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static LAST: AtomicU32 = AtomicU32::new(0);
+        let mut pids = vec![0i32; 8192];
+        // SAFETY: the buffer is as long as the size says.
+        let n = unsafe {
+            libc::proc_listallpids(
+                pids.as_mut_ptr().cast(),
+                (pids.len() * std::mem::size_of::<i32>()) as i32,
+            )
+        };
+        if n <= 0 {
+            return None;
+        }
+        pids.truncate((n as usize).min(pids.len()));
+        let last = LAST.load(Ordering::Relaxed);
+        let order = std::iter::once(last).filter(|p| *p != 0).chain(
+            pids.iter()
+                .filter(|p| **p > 0)
+                .map(|p| *p as u32)
+                .filter(|p| *p != last),
+        );
+        let found = super::find_by_fds(order, socket_fds, socket_info, local, remote)?;
+        LAST.store(found, Ordering::Relaxed);
+        Some(found)
+    }
+
+    /// The socket descriptors of a process: empty for a process of
+    /// another user, which the kernel does not show.
+    fn socket_fds(pid: u32) -> Vec<i32> {
+        let size = std::mem::size_of::<libc::proc_fdinfo>();
+        let mut fds: Vec<libc::proc_fdinfo> = Vec::with_capacity(1024);
+        // SAFETY: the buffer holds 1024 entries, the size says so.
+        let n = unsafe {
+            libc::proc_pidinfo(
+                pid as i32,
+                libc::PROC_PIDLISTFDS,
+                0,
+                fds.as_mut_ptr().cast(),
+                (fds.capacity() * size) as i32,
+            )
+        };
+        if n <= 0 {
+            return Vec::new();
+        }
+        // SAFETY: the kernel wrote `n` bytes of whole entries.
+        unsafe { fds.set_len((n as usize / size).min(fds.capacity())) };
+        fds.iter()
+            .filter(|f| f.proc_fdtype == libc::PROX_FDTYPE_SOCKET as u32)
+            .map(|f| f.proc_fd)
+            .collect()
+    }
+
+    /// The `socket_fdinfo` of one descriptor.
+    fn socket_info(pid: u32, fd: i32) -> Option<Vec<u8>> {
+        let mut buf = vec![0u8; super::FDINFO_BUF];
+        // SAFETY: the buffer is as long as the size says.
+        let n = unsafe {
+            libc::proc_pidfdinfo(
+                pid as i32,
+                fd,
+                PROC_PIDFDSOCKETINFO,
+                buf.as_mut_ptr().cast(),
+                buf.len() as i32,
+            )
+        };
+        if n <= 0 {
+            return None;
+        }
+        buf.truncate(n as usize);
+        Some(buf)
     }
 
     /// The executable path of a process.

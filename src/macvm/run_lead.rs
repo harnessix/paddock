@@ -373,7 +373,7 @@ impl Session<'_> {
         let Some(e) = self.shell.order.get(id) else {
             return;
         };
-        let (frame, guest_full) = (e.frame, e.full_screen);
+        let (frame, host_full) = (e.frame, e.full_screen);
         self.events.record(
             "window",
             if entered {
@@ -383,17 +383,19 @@ impl Session<'_> {
             },
             &[("id", id as f64)],
         );
-        if !entered && !guest_full {
+        if !entered && !host_full {
             self.shell
                 .windows
                 .apply(&[Change::Move(id, frame)], &self.shell.places);
-        } else if !entered && guest_full {
-            // The host left the full screen on its own (Mission Control):
-            // the guest window is still in full screen, so the host goes
-            // back to it.
+        } else if !entered && host_full {
+            // The host left the full screen on its own (Mission Control,
+            // Esc): the guest window goes back to its frame from before.
+            for r in self.shell.order.on_host_full_screen_exit(id) {
+                self.send(r, Why::Other);
+            }
             self.shell
                 .windows
-                .apply(&[Change::FullScreen(id, true)], &self.shell.places);
+                .apply(&[Change::FullScreen(id, false)], &self.shell.places);
         }
         self.update_covers();
     }
@@ -471,7 +473,10 @@ impl Session<'_> {
                     "measured": e.chrome.radius,
                     "title_bar": e.chrome.title_bar,
                     "full_screen": host_full,
-                    "guest_full_screen": e.full_screen,
+                    // The session's full screen, and the guest's own while
+                    // the guest still leaves it (never kept).
+                    "session_full_screen": e.full_screen,
+                    "guest_full_screen": e.leaving,
                 });
                 Some(Ok(v.to_string()))
             }

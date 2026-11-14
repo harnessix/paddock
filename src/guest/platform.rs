@@ -54,6 +54,8 @@ pub struct HealthInfo {
     pub input_source: Option<String>,
     /// The agent has the Accessibility permission now.
     pub accessibility: bool,
+    /// The agent has the Screen Recording permission now.
+    pub screen_recording: bool,
 }
 
 /// A request on one window.
@@ -64,6 +66,8 @@ pub enum WindowOp {
     Minimize,
     Close,
     Focus,
+    /// Set `AXFullScreen`.
+    FullScreen(bool),
 }
 
 /// The guest system, as the main loop sees it.
@@ -86,6 +90,12 @@ pub trait Platform {
     fn monotonic_ms(&self) -> u64;
     /// The window server list, front first.
     fn raw_windows(&mut self) -> Vec<RawWindow>;
+    /// The windows of the processes `pids` that the window server lists
+    /// off screen: a window minimized in the guest is one. Empty where
+    /// the platform cannot tell.
+    fn hidden_windows(&mut self, _pids: &BTreeSet<u32>) -> Vec<RawWindow> {
+        Vec::new()
+    }
     fn procs(&mut self) -> ProcTable;
     /// The pid of the front application.
     fn front_pid(&mut self) -> Option<u32>;
@@ -112,6 +122,11 @@ pub trait Platform {
     ) -> Result<u32, Fail>;
     /// Ask the app to quit. The exit shows in the process table later.
     fn quit(&mut self, pid: u32, force: bool) -> Result<(), Fail>;
+    /// Send the app of `pid` the reopen event (`kAEReopenApplication`):
+    /// an app with no window opens one.
+    fn reopen(&mut self, _pid: u32) -> Result<(), Fail> {
+        Err((ErrorCode::Unsupported, "app.reopen".into()))
+    }
     fn crash_report(&mut self, pid: u32, since: SystemTime) -> Option<PathBuf>;
     /// `data.prepare`: the job that gives the verify output after the
     /// move. It runs in a thread of its own, so the agent answers the quit
@@ -250,6 +265,12 @@ pub mod fake {
     #[derive(Default)]
     pub struct FakeState {
         pub windows: Vec<RawWindow>,
+        /// Windows of the window server off screen (`hidden_windows`).
+        pub hidden: Vec<RawWindow>,
+        /// The ids that Accessibility reports minimized.
+        pub minimized: BTreeSet<u32>,
+        /// The pids that got the reopen of `app.reopen`.
+        pub reopens: Vec<u32>,
         pub procs: ProcTable,
         pub front: Option<u32>,
         pub titles: BTreeMap<u32, String>,
@@ -400,6 +421,15 @@ pub mod fake {
             self.st().windows.clone()
         }
 
+        fn hidden_windows(&mut self, pids: &BTreeSet<u32>) -> Vec<RawWindow> {
+            let st = self.st();
+            st.hidden
+                .iter()
+                .filter(|w| pids.contains(&w.pid))
+                .cloned()
+                .collect()
+        }
+
         fn procs(&mut self) -> ProcTable {
             self.st().procs.clone()
         }
@@ -413,7 +443,7 @@ pub mod fake {
             AxInfo {
                 title: st.titles.get(&w.id).cloned().unwrap_or_default(),
                 hint: None,
-                minimized: false,
+                minimized: st.minimized.contains(&w.id),
                 focused: st.front == Some(w.pid)
                     && st.windows.iter().find(|x| x.pid == w.pid).map(|x| x.id) == Some(w.id),
                 resizable: true,
@@ -464,6 +494,11 @@ pub mod fake {
 
         fn quit(&mut self, pid: u32, force: bool) -> Result<(), Fail> {
             self.st().quits.push((pid, force));
+            Ok(())
+        }
+
+        fn reopen(&mut self, pid: u32) -> Result<(), Fail> {
+            self.st().reopens.push(pid);
             Ok(())
         }
 

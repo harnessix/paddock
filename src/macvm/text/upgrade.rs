@@ -131,6 +131,76 @@ pub fn agent_share_failed(error: &str) -> String {
     format!("the agent share was not made: {error}. The session runs with the guest agent of the golden, which cannot update in this session.")
 }
 
+/// The host could not sign the copy of the agent in the share with the
+/// agent's identifier.
+pub fn agent_sign_failed(path: &Path, out: &str, err: &str) -> String {
+    let said = [out, err]
+        .iter()
+        .filter(|s| !s.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "cannot sign {} with the identifier dev.paddock.guest{}. Without it, macOS in the guest gives the agent no Accessibility permission. Reinstall paddock, or run packaging/macos/build-guest.sh.",
+        shown(path),
+        if said.is_empty() { String::new() } else { format!(" ({said})") }
+    )
+}
+
+/// The agent of the session has no Accessibility permission in the
+/// guest, once per session: what does not work, and the fixes.
+pub fn agent_no_accessibility(app: &str) -> String {
+    format!(
+        "the guest agent has no Accessibility permission, so paddock cannot raise, minimize or close the windows of {app}, read their titles, or mirror its menu bar. The permission in this profile names another build of the agent. Quit {app}, then run `paddock macvm permissions --repair {app}`: it sets the permissions again on the stopped disk, in a few seconds, and keeps your data. From this version on, paddock signs the agent so that the permissions stay after each update."
+    )
+}
+
+/// One disk of `paddock macvm permissions --repair`: done.
+pub fn permissions_repaired(label: &str, repinned: usize) -> String {
+    if repinned == 0 {
+        format!("{label}: the guest agent has its Accessibility, Screen Recording and Full Disk Access permissions")
+    } else {
+        format!("{label}: the guest agent has its Accessibility, Screen Recording and Full Disk Access permissions again ({repinned} rows named another build). The next start is a cold boot")
+    }
+}
+
+/// One disk of the repair failed.
+pub fn permissions_repair_failed(label: &str, why: &str) -> String {
+    format!("{label}: the permissions of the guest agent are not repaired: {why}")
+}
+
+/// The repair skips a profile whose session runs.
+pub fn permissions_profile_running(pid: u32) -> String {
+    format!("its session runs (pid {pid}). Quit the app, then run the repair again")
+}
+
+/// `paddock macvm permissions` with nothing to repair.
+pub fn permissions_nothing() -> String {
+    "no golden image and no profile: nothing to repair".into()
+}
+
+/// One profile of `paddock macvm permissions`.
+pub fn permissions_profile_line(label: &str, row: &str) -> String {
+    format!("{label}: {row}")
+}
+
+/// No session of the profile reported its permissions yet.
+pub fn permissions_unknown() -> String {
+    "not known yet: the next session reports them".into()
+}
+
+/// The status row of the permissions that the last session reported.
+pub fn permissions_row(missing: &[&str], app: &str) -> String {
+    if missing.is_empty() {
+        "Accessibility and Screen Recording: yes".into()
+    } else {
+        format!(
+            "no {}: run `paddock macvm permissions --repair {app}` while the app is stopped",
+            missing.join(", no ")
+        )
+    }
+}
+
 /// The `hello` after an update carries the old version again.
 pub fn agent_rolled_back(host: &str, running: &str) -> String {
     format!(

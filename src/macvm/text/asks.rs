@@ -35,7 +35,7 @@ pub fn ask_more_button() -> &'static str {
 /// The warning of the session log for a connection whose guest process
 /// the guest proxy could not name, once per session.
 pub fn ask_unknown_process(host: &str, port: u16) -> String {
-    format!("the guest proxy could not name the process of a connection to {host}:{port}; mode ask denies such connections as the guest system's, without a question. paddock app log NAME lists them with the process unknown")
+    format!("the guest proxy could not name the process of a connection to {host}:{port}. A rule that you made for the app decides such a connection; with no rule, mode ask denies it as the guest system's, without a question. paddock app log NAME lists them with the process unknown")
 }
 
 // ---- The notice of a paused session ----------------------------------------

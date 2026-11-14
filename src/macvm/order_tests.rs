@@ -461,32 +461,100 @@ fn full_screen(mut w: Window, on: bool) -> Window {
     w
 }
 
+/// The guest's full screen is never followed: it lies on a guest Space as
+/// wide as the guest display (3840 points for a 1920 point screen), which
+/// the host cannot show, and the window could neither be used nor brought
+/// back. The host takes the window out of it at once and goes to its own
+/// full screen; the same button again ends it and the window gets its old
+/// frame back. (Before item 5 of MACVM-FIX1 this test asserted that the
+/// host followed the guest's full screen frame.)
 #[test]
-fn a_window_enters_full_screen_before_its_move_and_leaves_it_before_the_move_back() {
+fn the_guest_full_screen_becomes_the_host_full_screen_and_the_same_button_ends_it() {
     let mut m = Windows::new(main());
     m.apply(&event(&[1], vec![normal(1)], &[]));
     let on = m.apply(&event(&[1], vec![full_screen(normal(1), true)], &[]));
     assert_eq!(
         on,
         vec![
+            Change::LeaveGuestFullScreen {
+                id: 1,
+                enter: true,
+                back: None
+            },
             Change::FullScreen(1, true),
-            Change::Move(1, Frame::new(0.0, 0.0, 1440.0, 900.0)),
-        ]
+        ],
+        "no move to the frame of the guest's full screen"
     );
-    assert!(m.get(1).unwrap().full_screen);
-    // The same report again: nothing.
+    let e = m.get(1).unwrap();
+    assert!(e.full_screen);
+    assert_eq!(e.saved, Some(Frame::new(100.0, 100.0, 400.0, 300.0)));
+    // The same report again while the guest leaves its full screen: the
+    // same transition, nothing new.
     assert!(m
         .apply(&event(&[1], vec![full_screen(normal(1), true)], &[]))
         .is_empty());
-    let off = m.apply(&event(&[1], vec![normal(1)], &[]));
+    // The guest left it and took the size of the screen: the view follows,
+    // the host stays in full screen.
+    let mut fitted = normal(1);
+    fitted.frame = fit_to_screen(fitted.frame, main());
+    let moved = m.apply(&event(&[1], vec![fitted.clone()], &[]));
+    assert_eq!(moved, vec![Change::Move(1, fitted.frame)]);
+    assert!(m.get(1).unwrap().full_screen);
+    // The green button again (inside the full screen window): off, and
+    // the old frame goes back.
+    let off = m.apply(&event(&[1], vec![full_screen(fitted, true)], &[]));
     assert_eq!(
         off,
         vec![
+            Change::LeaveGuestFullScreen {
+                id: 1,
+                enter: false,
+                back: Some(Frame::new(100.0, 100.0, 400.0, 300.0))
+            },
             Change::FullScreen(1, false),
-            Change::Move(1, Frame::new(100.0, 100.0, 400.0, 300.0)),
         ]
     );
     assert!(!m.get(1).unwrap().full_screen);
+    assert_eq!(m.get(1).unwrap().saved, None);
+}
+
+/// The host left its full screen by itself (Mission Control): the guest
+/// window goes back to its frame, once.
+#[test]
+fn a_host_exit_of_the_full_screen_moves_the_guest_window_back() {
+    let mut m = Windows::new(main());
+    m.apply(&event(&[1], vec![normal(1)], &[]));
+    m.apply(&event(&[1], vec![full_screen(normal(1), true)], &[]));
+    assert_eq!(
+        m.on_host_full_screen_exit(1),
+        vec![Request::WindowMove {
+            id: 1,
+            frame: Frame::new(100.0, 100.0, 400.0, 300.0)
+        }]
+    );
+    assert!(!m.get(1).unwrap().full_screen);
+    assert!(m.on_host_full_screen_exit(1).is_empty());
+    assert!(m.on_host_full_screen_exit(7).is_empty());
+}
+
+#[test]
+fn the_full_screen_frame_is_the_screen_of_the_mac_under_the_menu_bar() {
+    let f = fit_to_screen(
+        Frame::new(2400.0, 300.0, 800.0, 600.0),
+        Rect::new(0.0, 0.0, 1920.0, 1080.0),
+    );
+    assert_eq!(
+        f,
+        Frame::new(2400.0, GUEST_MENU_BAR, 1920.0, 1080.0 - GUEST_MENU_BAR)
+    );
+    assert_eq!(
+        fit_to_screen(
+            Frame::new(-5.0, 0.0, 1.0, 1.0),
+            Rect::new(0.0, 0.0, 10.0, 10.0)
+        )
+        .x,
+        0.0
+    );
 }
 
 #[test]
@@ -496,6 +564,12 @@ fn a_window_that_opens_in_full_screen_opens_with_the_flag_and_no_refusal() {
     assert!(matches!(&out[0], Change::Open(w) if w.full_screen));
     assert!(!out.iter().any(|c| matches!(c, Change::Refuse { .. })));
     assert!(m.get(1).unwrap().full_screen);
+    // The guest window leaves the guest's full screen at once.
+    assert!(out.contains(&Change::LeaveGuestFullScreen {
+        id: 1,
+        enter: true,
+        back: None
+    }));
 }
 
 #[test]
@@ -535,4 +609,74 @@ fn the_title_bar_is_never_taller_than_the_window() {
     assert_eq!(chrome_of(&w).title_bar, 20.0);
     w.title_bar = Some(-3.0);
     assert_eq!(chrome_of(&w).title_bar, 0.0);
+}
+
+/// The guest minimizes a window and later brings it back; the host
+/// restores its window from the Dock; a click on the Dock icon brings
+/// back the front minimized window, or asks the app for a new window
+/// when it has none.
+#[test]
+fn minimize_restore_and_reopen_from_the_dock() {
+    let mut m = Windows::new(main());
+    m.apply(&event(&[1, 2], vec![normal(1), normal(2)], &[]));
+    assert!(!m.none_shown());
+    // The guest minimized window 1: the host window goes to the Dock.
+    let mut min = normal(1);
+    min.minimized = true;
+    let c = m.apply(&event(&[2, 1], vec![min.clone()], &[]));
+    assert!(c.contains(&Change::Minimize(1)), "{c:?}");
+    assert!(!c.contains(&Change::Close(1)));
+    // AppKit tells the host that its window went to the Dock: nothing
+    // goes back to the guest, which did it.
+    assert!(m.on_host_minimize(1, true).is_empty());
+    assert!(!m.none_shown(), "window 2 shows");
+    // The user clicks the window in the Dock: the guest window comes back.
+    assert_eq!(
+        m.on_host_minimize(1, false),
+        vec![Request::WindowRaise { id: 1 }]
+    );
+    // The guest reports it on screen: no second restore.
+    let c = m.apply(&event(&[1, 2], vec![normal(1)], &[]));
+    assert!(!c.contains(&Change::Restore(1)), "{c:?}");
+    // Both minimized: the Dock icon brings back the front one.
+    let mut min2 = normal(2);
+    min2.minimized = true;
+    m.apply(&event(&[2, 1], vec![min.clone(), min2], &[]));
+    assert!(m.none_shown());
+    assert_eq!(m.on_dock_reopen(), Reopen::Restore(2));
+    // The app closed every window: the Dock icon asks the app.
+    m.apply(&event(&[], vec![], &[1, 2]));
+    assert!(m.is_empty());
+    assert!(m.none_shown());
+    assert_eq!(m.on_dock_reopen(), Reopen::AskApp);
+    // A minimized sheet is no window to bring back on its own.
+    let mut sheet = win(9, Level::Sheet, Frame::new(120.0, 120.0, 200.0, 100.0));
+    sheet.minimized = true;
+    m.apply(&event(&[9], vec![sheet], &[]));
+    assert_eq!(m.on_dock_reopen(), Reopen::AskApp);
+}
+
+#[test]
+fn only_a_normal_window_goes_to_the_dock() {
+    assert!(host_minimizes(Level::Normal));
+    for l in [
+        Level::Floating,
+        Level::Sheet,
+        Level::Menu,
+        Level::Popover,
+        Level::Tooltip,
+    ] {
+        assert!(!host_minimizes(l), "{l:?}");
+    }
+}
+
+#[test]
+fn a_host_close_closes_the_guest_window() {
+    let mut m = Windows::new(main());
+    m.apply(&event(&[1], vec![normal(1)], &[]));
+    assert_eq!(m.on_host_close(1), vec![Request::WindowClose { id: 1 }]);
+    assert!(m.on_host_close(5).is_empty(), "no such window");
+    // The host window stays until the guest reports the window gone.
+    assert!(m.get(1).is_some());
+    assert_eq!(m.apply(&event(&[], vec![], &[1])), vec![Change::Close(1)]);
 }

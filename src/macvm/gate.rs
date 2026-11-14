@@ -148,6 +148,12 @@ impl Firewall {
     }
 }
 
+/// True when the guest proxy could not name the process of a connection:
+/// no identity, or one without a bundle, an outer app and a path.
+fn unnamed(id: Option<&Identity>) -> bool {
+    id.is_none_or(|i| i.app.is_none() && i.parent_app.is_none() && i.path.is_none())
+}
+
 impl Firewall {
     pub fn new(
         mode: Mode,
@@ -377,7 +383,7 @@ impl Firewall {
             return Err(RULE_MODE.into());
         }
         let _ = self.current_rules(now);
-        let (mode, decision) = {
+        let (mode, decision, unnamed_rule) = {
             let mut rules = self.rules();
             let _file_lock = match rules.decision_lock() {
                 Ok(lock) => lock,
@@ -401,10 +407,18 @@ impl Firewall {
                 }
             }
             let mode = self.mode.read().unwrap_or_else(|e| e.into_inner());
-            (
-                *mode,
-                firewall::decide(*mode, self.api.as_ref(), &rules.all(), &conn),
-            )
+            let all = rules.all();
+            let decision = firewall::decide(*mode, self.api.as_ref(), &all, &conn);
+            // A connection that the guest proxy could not name: the rules
+            // that the user made for the app of the session decide it
+            // before the default for the guest system.
+            let unnamed_rule = match (&decision, &self.owner) {
+                (Decision::Ask, Some(o)) if unnamed(id) => {
+                    firewall::user_rule_for_unknown(&all, o.bundle_id(), host, port).cloned()
+                }
+                _ => None,
+            };
+            (*mode, decision, unnamed_rule)
         };
         match decision {
             Decision::Allow(rule) => {
@@ -420,6 +434,17 @@ impl Firewall {
                 Err(word)
             }
             Decision::Ask => {
+                if let Some(r) = unnamed_rule {
+                    return match r.verdict {
+                        firewall::Verdict::Allow => {
+                            Ok(self.opened(entry(connlog::ALLOW, &r.id), true))
+                        }
+                        firewall::Verdict::Deny => {
+                            self.record(entry(connlog::DENY, &r.id));
+                            Err(r.id)
+                        }
+                    };
+                }
                 if self.owner.as_ref().is_some_and(|o| !o.owns(id)) && !self.windowed(id) {
                     // The guest system never asks. A connection whose
                     // process the guest proxy could not name is no proof
@@ -675,3 +700,7 @@ mod tests;
 #[cfg(test)]
 #[path = "gate_recovery_tests.rs"]
 mod recovery_tests;
+
+#[cfg(test)]
+#[path = "gate_unnamed_tests.rs"]
+mod unnamed_tests;

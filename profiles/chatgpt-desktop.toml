@@ -49,6 +49,9 @@ seed_hosts = [
   "api.apple-cloudkit.com",
   "ocsp2.apple.com",
 ]
+# The known issue that `paddock app run` prints once at each start in the
+# guest. openai/codex issues 56551 and 51667.
+guest_notice = "Known issue: the ChatGPT desktop app cannot send messages in any macOS virtual machine, also in paddock's guest. Before it sends a message, the app waits 1 second for a token from Apple DeviceCheck, and a virtual machine needs about 1.4 to 1.6 seconds to make one. To chat, use https://chatgpt.com in your browser. See openai/codex issues 56551 and 51667."
 
 # OpenAI documents no telemetry setting for the desktop app.
 # https://help.openai.com/en/articles/7730893-data-controls-faq

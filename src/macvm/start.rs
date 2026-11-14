@@ -37,6 +37,21 @@ pub struct Plan<'a> {
     /// The app and the size of a copy that this start makes, or None when
     /// the guest already has the app's version.
     pub copy: Option<(&'a str, u32)>,
+    /// The known issue of the app in the guest, from `guest_notice` of
+    /// the profile's `[app.macos]`.
+    pub notice: Option<&'a str>,
+}
+
+/// The known issue of the app in the guest: `guest_notice` of the
+/// profile's `[app.macos]`.
+pub fn guest_notice(profile: Option<&crate::profile::Profile>) -> Option<&str> {
+    profile?
+        .app
+        .as_ref()?
+        .macos
+        .as_ref()?
+        .guest_notice
+        .as_deref()
 }
 
 /// How long a start takes, for the line that promises it.
@@ -89,6 +104,9 @@ pub fn lines(p: &Plan<'_>) -> Vec<String> {
     ];
     if let Some((app, secs)) = p.copy {
         out.push(text::start_copy(app, secs));
+    }
+    if let Some(n) = p.notice.map(str::trim).filter(|n| !n.is_empty()) {
+        out.push(n.to_string());
     }
     out.push(text::start_continues(p.app));
     out

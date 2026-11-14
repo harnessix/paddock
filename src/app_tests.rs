@@ -789,6 +789,7 @@ fn start_lines_per_start_kind() {
         network: "ask",
         start: s,
         copy: Some(("ChatGPT", 20)),
+        notice: None,
     };
     let cases = [
         (Start::Fresh, 60, "the first start of this profile"),

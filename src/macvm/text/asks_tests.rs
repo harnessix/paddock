@@ -142,6 +142,7 @@ fn ask_unknown_process() {
             "a.example:443",
             "could not name",
             "without a question",
+            "A rule that you made for the app decides",
             "paddock app log",
         ],
     );

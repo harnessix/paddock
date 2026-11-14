@@ -110,6 +110,7 @@ fn inputs(record: Option<Session>, stamp: Option<Stamp>, next: Start) -> Inputs 
         connections,
         asks: Default::default(),
         now: NOW,
+        permissions: None,
     }
 }
 
@@ -475,4 +476,53 @@ fn open_questions_and_the_guest_system_show_while_running() {
     // A stopped profile shows no questions.
     let stopped = build(&inputs(None, Some(stamp(true, true)), Start::Warm));
     assert!(!render(&stopped).contains("questions"));
+}
+
+/// The permissions that the last session reported: one row, with the
+/// repair command when one is missing, also for a stopped profile.
+#[test]
+fn the_permissions_row_names_the_missing_ones_and_the_repair() {
+    use crate::macvm::permissions::Permissions;
+    let mut i = inputs(None, Some(stamp(true, true)), Start::Warm);
+    assert!(!render(&build(&i)).contains("permissions"));
+    i.permissions = Some(Permissions {
+        accessibility: false,
+        screen_recording: true,
+        t: NOW,
+    });
+    let s = build(&i);
+    let out = render(&s);
+    assert!(
+        out.contains("permissions       no Accessibility: run `paddock macvm permissions --repair sample-notes`"),
+        "{out}"
+    );
+    let j = serde_json::to_value(&s).unwrap();
+    assert_eq!(j["permissions"]["accessibility"], false);
+    assert_eq!(j["permissions"]["screen_recording"], true);
+    i.permissions = Some(Permissions {
+        accessibility: true,
+        screen_recording: true,
+        t: NOW,
+    });
+    assert!(render(&build(&i)).contains("Accessibility and Screen Recording: yes"));
+}
+
+/// A window that the session took out of the guest's full screen: the
+/// status of the running session says so.
+#[test]
+fn the_notice_of_the_session_is_a_row() {
+    let mut r = record();
+    r.notice = Some("window 49 went to the full screen of the guest".into());
+    let s = build(&inputs(Some(r), Some(stamp(false, false)), Start::Warm));
+    let out = render(&s);
+    assert!(
+        out.contains("notice            window 49 went to the full screen of the guest"),
+        "{out}"
+    );
+    assert_eq!(
+        serde_json::to_value(&s).unwrap()["notice"],
+        "window 49 went to the full screen of the guest"
+    );
+    let stopped = build(&inputs(None, Some(stamp(true, true)), Start::Warm));
+    assert!(!render(&stopped).contains("notice"));
 }

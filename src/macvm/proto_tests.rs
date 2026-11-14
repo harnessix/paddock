@@ -52,6 +52,7 @@ fn events() -> Vec<Event> {
             input_source: Some("com.apple.keylayout.US".into()),
             data_verify: None,
             accessibility: true,
+            screen_recording: true,
             locked: false,
         }),
         Event::Windows(WindowsEvent {

@@ -184,17 +184,24 @@ pub fn seed_offline_failed(why: &str) -> String {
 
 /// The TCC database has the row.
 pub fn trust_offline_done() -> String {
-    "the Accessibility permission of paddock-guest is set in the stopped guest; the guest boots again to check it".into()
+    "the Accessibility, Screen Recording and Full Disk Access permissions of paddock-guest are set in the stopped guest; the guest boots again to check them".into()
 }
 
 /// The agent reported the permission after the patch.
 pub fn trust_reported() -> String {
-    "the guest agent reports the Accessibility permission".into()
+    "the guest agent reports the Accessibility permission and the Screen Recording permission"
+        .into()
 }
 
 /// The agent reported no permission after the patch.
 pub fn trust_not_reported() -> String {
-    "the guest agent still reports no Accessibility permission after the patch".into()
+    "the guest agent still reports no Accessibility permission or no Screen Recording permission after the patch. Without them paddock cannot mirror the windows and computer use cannot see the screen. The golden image is not sealed".into()
+}
+
+/// The agent has the Accessibility permission but not Screen Recording,
+/// once in the guided step.
+pub fn screen_recording_missing() -> String {
+    "the guest agent has no Screen Recording permission: computer use (`paddock mac`) cannot see the guest screen. Turn on paddock-guest in System Settings > Privacy & Security > Screen & System Audio Recording of the guest, or run `paddock macvm permissions --repair` after the setup".into()
 }
 
 /// The offline trust failed: the person turns the switch on.

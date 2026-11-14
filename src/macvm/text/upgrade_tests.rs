@@ -238,3 +238,87 @@ fn event_agent_rollback() {
         "agent rollback: the guest runs 0.9.0 again"
     );
 }
+
+#[test]
+fn agent_sign_failed() {
+    has(
+        &t::agent_sign_failed(Path::new("/Users/demo/agent/paddock-guest"), "", "no space"),
+        &[
+            "cannot sign",
+            "dev.paddock.guest",
+            "(no space)",
+            "Accessibility",
+        ],
+    );
+    assert!(!t::agent_sign_failed(Path::new("/x"), "", "").contains("()"));
+}
+
+#[test]
+fn agent_no_accessibility() {
+    has(
+        &t::agent_no_accessibility("chatgpt-desktop"),
+        &[
+            "no Accessibility permission",
+            "paddock macvm permissions --repair chatgpt-desktop",
+            "keeps your data",
+        ],
+    );
+}
+
+#[test]
+fn permissions_repaired() {
+    has(
+        &t::permissions_repaired("golden", 0),
+        &["golden:", "Screen Recording"],
+    );
+    has(
+        &t::permissions_repaired("chatgpt-desktop/default", 3),
+        &["again", "3 rows", "cold boot"],
+    );
+}
+
+#[test]
+fn permissions_repair_failed() {
+    has(
+        &t::permissions_repair_failed("golden", "busy"),
+        &["golden:", "not repaired", "busy"],
+    );
+}
+
+#[test]
+fn permissions_profile_running() {
+    has(&t::permissions_profile_running(812), &["pid 812", "Quit"]);
+}
+
+#[test]
+fn permissions_nothing() {
+    has(&t::permissions_nothing(), &["nothing to repair"]);
+}
+
+#[test]
+fn permissions_row() {
+    has(
+        &t::permissions_row(&[], "x"),
+        &["Accessibility and Screen Recording: yes"],
+    );
+    has(
+        &t::permissions_row(&["Accessibility", "Screen Recording"], "chatgpt-desktop"),
+        &[
+            "no Accessibility, no Screen Recording",
+            "paddock macvm permissions --repair chatgpt-desktop",
+        ],
+    );
+}
+
+#[test]
+fn permissions_unknown() {
+    has(&t::permissions_unknown(), &["not known yet"]);
+}
+
+#[test]
+fn permissions_profile_line() {
+    has(
+        &t::permissions_profile_line("chatgpt-desktop/default", "not known yet"),
+        &["chatgpt-desktop/default: not known yet"],
+    );
+}
