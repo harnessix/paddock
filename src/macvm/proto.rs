@@ -465,6 +465,13 @@ pub enum Request {
     WindowFocus {
         id: u32,
     },
+    /// Set `AXFullScreen` of the window: the host takes a window out of
+    /// the guest's full screen with `on: false`.
+    #[serde(rename = "window.full_screen")]
+    WindowFullScreen {
+        id: u32,
+        on: bool,
+    },
     #[serde(rename = "app.launch")]
     AppLaunch {
         path: PathBuf,
@@ -660,51 +667,6 @@ fn default_animate_secs() -> u32 {
     4
 }
 
-/// The timeout of each request. No wildcard arm: a new request fails to
-/// compile without an entry.
-pub fn timeout(r: &Request) -> Duration {
-    let secs = match r {
-        Request::Token { .. } => 5,
-        Request::ClockSet { .. } => 20,
-        Request::WindowMove { .. }
-        | Request::WindowRaise { .. }
-        | Request::WindowMinimize { .. }
-        | Request::WindowClose { .. }
-        | Request::WindowFocus { .. } => 2,
-        Request::AppLaunch { .. } => 30,
-        Request::AppReopen => 5,
-        Request::AppQuit { force: false, .. } => 60,
-        Request::AppQuit { force: true, .. } => 10,
-        Request::AppCopy { .. } => 300,
-        Request::ClipboardSet { .. } => 5,
-        Request::ClipboardWatch { .. } => 2,
-        Request::Drop { .. } => 10,
-        Request::DisplaySet { .. } => 5,
-        Request::DataPrepare { .. } => 120,
-        Request::Configure { steps, .. } => super::configure::request_secs(steps.len()),
-        Request::Ping { .. } => 5,
-        Request::AgentUpdate { .. } => 30,
-        Request::AgentRestart => 5,
-        Request::InputSet { .. } => 5,
-        Request::LogFetch => 20,
-        Request::DiskLow => 5,
-        Request::Menu { .. } | Request::MenuPress { .. } => 2,
-        Request::AxWatch { .. } => 2,
-        Request::AxTree { .. } | Request::AxPress { .. } | Request::AxSet { .. } => 2,
-        Request::Shutdown { .. } => 30,
-        Request::KeychainUnlock { .. } => 20,
-        Request::BenchAnimate { secs, .. } => u64::from(*secs) + 5,
-        Request::BenchText { .. } | Request::BenchPasteboard { .. } | Request::BenchEnv => 5,
-        Request::BenchHang => 2,
-        Request::BenchSpawnChild { .. } | Request::BenchDockMenu => 10,
-        Request::SharesOpen => 15,
-        Request::BenchLock => 5,
-        Request::BenchKeychain => 10,
-        Request::LoginForward { .. } => 10,
-    };
-    Duration::from_secs(secs)
-}
-
 impl Reply {
     pub fn ok(req: u64) -> Self {
         Reply {
@@ -783,7 +745,7 @@ impl Call {
 
 #[path = "proto_kind.rs"]
 mod kind;
-pub use kind::link_kind;
+pub use kind::{link_kind, timeout};
 
 #[cfg(test)]
 #[path = "proto_tests.rs"]

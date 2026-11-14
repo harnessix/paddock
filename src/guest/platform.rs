@@ -66,6 +66,8 @@ pub enum WindowOp {
     Minimize,
     Close,
     Focus,
+    /// Set `AXFullScreen`.
+    FullScreen(bool),
 }
 
 /// The guest system, as the main loop sees it.

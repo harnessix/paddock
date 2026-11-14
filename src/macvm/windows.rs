@@ -565,7 +565,7 @@ impl HostWindows {
                     }
                 }
                 // The session's work: the request back to the guest.
-                Change::Refuse { .. } => {}
+                Change::Refuse { .. } | Change::LeaveGuestFullScreen { .. } => {}
             }
         }
     }

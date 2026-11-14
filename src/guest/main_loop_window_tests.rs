@@ -70,6 +70,15 @@ fn a_window_minimized_in_the_guest_stays_and_comes_back() {
         _ => unreachable!(),
     };
     assert!(!gone.order.contains(&2));
+    // The host takes a window out of the guest's full screen.
+    let req = host.send(Request::WindowFullScreen { id: 1, on: false });
+    assert_eq!(host.reply(req), Outcome::Ok { data: None });
+    assert!(st
+        .lock()
+        .unwrap()
+        .ops
+        .iter()
+        .any(|(id, op)| *id == 1 && *op == WindowOp::FullScreen(false)));
     // The app has no window that shows: the Dock asks it for one.
     let req = host.send(Request::AppReopen);
     assert_eq!(host.reply(req), Outcome::Ok { data: None });

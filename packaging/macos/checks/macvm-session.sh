@@ -193,11 +193,12 @@
 #            with the display, the seconds to the hello and the
 #            `footprint` of the VM process.
 #   fullscreen  `View > Enter Full Screen` of TextEdit through the menu
-#            bar: within 5 s `window frames` says `guest_full_screen` and
-#            `full_screen`, the clip radius is 0 and the host frame is the
-#            guest display at origin zero, as high as the guest window and
-#            not wider (the guest display has room right of the screens);
-#            `Exit Full Screen` brings both
+#            bar: within 5 s `window frames` says `full_screen` and
+#            `session_full_screen` and no `guest_full_screen` (paddock took
+#            the window out of the guest's full screen), the clip radius is
+#            0, the host window is at origin zero and the guest window is
+#            as wide as the host window; `Enter Full Screen` again brings
+#            both
 #            back, with the host frame within 2 points of the guest frame at the
 #            window's offset.
 #   login    a `--bench` session with `[host] open-url = "allow"` and
@@ -916,7 +917,7 @@ full_state() {
   local i=0 j=""
   while [ "$i" -lt 50 ]; do
     j=$(frames "$1" "$2")
-    [ "$(js 'var o = JSON.parse(argv[0]); return String(o.full_screen && o.guest_full_screen) == argv[1] && String(o.full_screen || o.guest_full_screen) == argv[1] ? "1" : "0";' "$j" "$3")" = 1 ] && { echo "$j"; return 0; }
+    [ "$(js 'var o = JSON.parse(argv[0]); return !o.guest_full_screen && String(o.full_screen && o.session_full_screen) == argv[1] && String(o.full_screen || o.session_full_screen) == argv[1] ? "1" : "0";' "$j" "$3")" = 1 ] && { echo "$j"; return 0; }
     sleep 0.1; i=$((i + 1))
   done
   echo "$j"; return 1
@@ -962,9 +963,11 @@ check_fullscreen() {
   control fullscreen "window menu-press $path" | grep -q '^ok' || { fail fullscreen "the press was refused"; return; }
   j=$(full_state fullscreen "$id" true) || { fail fullscreen "not in full screen on both sides in 5 s: $j"; return; }
   local why
-  why=$(js 'var o = JSON.parse(argv[0]); if (o.radius != 0) return "the clip radius is " + o.radius; if (o.host[0] != 0 || o.host[1] != 0) return "the host window is at " + o.host[0] + "," + o.host[1] + ", not at origin zero"; if (Math.abs(o.host[3] - o.guest[3]) > 2 || o.host[2] > o.guest[2] + 2) return "the host window is " + o.host[2] + "x" + o.host[3] + ", the guest window " + o.guest[2] + "x" + o.guest[3]; return "";' "$j")
+  sleep 1
+  j=$(frames fullscreen "$id")
+  why=$(js 'var o = JSON.parse(argv[0]); if (o.radius != 0) return "the clip radius is " + o.radius; if (o.host[0] != 0 || o.host[1] != 0) return "the host window is at " + o.host[0] + "," + o.host[1] + ", not at origin zero"; if (Math.abs(o.host[2] - o.guest[2]) > 2) return "the host window is " + o.host[2] + "x" + o.host[3] + ", the guest window " + o.guest[2] + "x" + o.guest[3]; return "";' "$j")
   [ -z "$why" ] || { fail fullscreen "$why"; return; }
-  path=$(menu_path fullscreen "Exit Full Screen") || { fail fullscreen "no Exit Full Screen item in the menu bar of TextEdit"; return; }
+  path=$(menu_path fullscreen "Enter Full Screen") || { fail fullscreen "no Enter Full Screen item in the menu bar of TextEdit after the full screen"; return; }
   control fullscreen "window menu-press $path" | grep -q '^ok' || { fail fullscreen "the exit press was refused"; return; }
   j=$(full_state fullscreen "$id" false) || { fail fullscreen "still in full screen after 5 s: $j"; return; }
   sleep 1

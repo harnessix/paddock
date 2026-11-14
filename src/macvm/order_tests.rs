@@ -461,32 +461,100 @@ fn full_screen(mut w: Window, on: bool) -> Window {
     w
 }
 
+/// The guest's full screen is never followed: it lies on a guest Space as
+/// wide as the guest display (3840 points for a 1920 point screen), which
+/// the host cannot show, and the window could neither be used nor brought
+/// back. The host takes the window out of it at once and goes to its own
+/// full screen; the same button again ends it and the window gets its old
+/// frame back. (Before item 5 of MACVM-FIX1 this test asserted that the
+/// host followed the guest's full screen frame.)
 #[test]
-fn a_window_enters_full_screen_before_its_move_and_leaves_it_before_the_move_back() {
+fn the_guest_full_screen_becomes_the_host_full_screen_and_the_same_button_ends_it() {
     let mut m = Windows::new(main());
     m.apply(&event(&[1], vec![normal(1)], &[]));
     let on = m.apply(&event(&[1], vec![full_screen(normal(1), true)], &[]));
     assert_eq!(
         on,
         vec![
+            Change::LeaveGuestFullScreen {
+                id: 1,
+                enter: true,
+                back: None
+            },
             Change::FullScreen(1, true),
-            Change::Move(1, Frame::new(0.0, 0.0, 1440.0, 900.0)),
-        ]
+        ],
+        "no move to the frame of the guest's full screen"
     );
-    assert!(m.get(1).unwrap().full_screen);
-    // The same report again: nothing.
+    let e = m.get(1).unwrap();
+    assert!(e.full_screen);
+    assert_eq!(e.saved, Some(Frame::new(100.0, 100.0, 400.0, 300.0)));
+    // The same report again while the guest leaves its full screen: the
+    // same transition, nothing new.
     assert!(m
         .apply(&event(&[1], vec![full_screen(normal(1), true)], &[]))
         .is_empty());
-    let off = m.apply(&event(&[1], vec![normal(1)], &[]));
+    // The guest left it and took the size of the screen: the view follows,
+    // the host stays in full screen.
+    let mut fitted = normal(1);
+    fitted.frame = fit_to_screen(fitted.frame, main());
+    let moved = m.apply(&event(&[1], vec![fitted.clone()], &[]));
+    assert_eq!(moved, vec![Change::Move(1, fitted.frame)]);
+    assert!(m.get(1).unwrap().full_screen);
+    // The green button again (inside the full screen window): off, and
+    // the old frame goes back.
+    let off = m.apply(&event(&[1], vec![full_screen(fitted, true)], &[]));
     assert_eq!(
         off,
         vec![
+            Change::LeaveGuestFullScreen {
+                id: 1,
+                enter: false,
+                back: Some(Frame::new(100.0, 100.0, 400.0, 300.0))
+            },
             Change::FullScreen(1, false),
-            Change::Move(1, Frame::new(100.0, 100.0, 400.0, 300.0)),
         ]
     );
     assert!(!m.get(1).unwrap().full_screen);
+    assert_eq!(m.get(1).unwrap().saved, None);
+}
+
+/// The host left its full screen by itself (Mission Control): the guest
+/// window goes back to its frame, once.
+#[test]
+fn a_host_exit_of_the_full_screen_moves_the_guest_window_back() {
+    let mut m = Windows::new(main());
+    m.apply(&event(&[1], vec![normal(1)], &[]));
+    m.apply(&event(&[1], vec![full_screen(normal(1), true)], &[]));
+    assert_eq!(
+        m.on_host_full_screen_exit(1),
+        vec![Request::WindowMove {
+            id: 1,
+            frame: Frame::new(100.0, 100.0, 400.0, 300.0)
+        }]
+    );
+    assert!(!m.get(1).unwrap().full_screen);
+    assert!(m.on_host_full_screen_exit(1).is_empty());
+    assert!(m.on_host_full_screen_exit(7).is_empty());
+}
+
+#[test]
+fn the_full_screen_frame_is_the_screen_of_the_mac_under_the_menu_bar() {
+    let f = fit_to_screen(
+        Frame::new(2400.0, 300.0, 800.0, 600.0),
+        Rect::new(0.0, 0.0, 1920.0, 1080.0),
+    );
+    assert_eq!(
+        f,
+        Frame::new(2400.0, GUEST_MENU_BAR, 1920.0, 1080.0 - GUEST_MENU_BAR)
+    );
+    assert_eq!(
+        fit_to_screen(
+            Frame::new(-5.0, 0.0, 1.0, 1.0),
+            Rect::new(0.0, 0.0, 10.0, 10.0)
+        )
+        .x,
+        0.0
+    );
 }
 
 #[test]
@@ -496,6 +564,12 @@ fn a_window_that_opens_in_full_screen_opens_with_the_flag_and_no_refusal() {
     assert!(matches!(&out[0], Change::Open(w) if w.full_screen));
     assert!(!out.iter().any(|c| matches!(c, Change::Refuse { .. })));
     assert!(m.get(1).unwrap().full_screen);
+    // The guest window leaves the guest's full screen at once.
+    assert!(out.contains(&Change::LeaveGuestFullScreen {
+        id: 1,
+        enter: true,
+        back: None
+    }));
 }
 
 #[test]

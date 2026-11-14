@@ -243,6 +243,9 @@ pub struct Status {
     /// The permissions of the guest agent, as the last session reported.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permissions: Option<super::permissions::Permissions>,
+    /// What the session last did to a window by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
 }
 
 /// What the next start does, for each kind of [`Start`].
@@ -379,6 +382,7 @@ pub fn build(i: &Inputs) -> Status {
                 ax: r.ax.clone(),
                 suspend_reason: r.suspend_reason.clone(),
                 permissions: i.permissions,
+                notice: r.notice.clone(),
             }
         }
         None => Status {
@@ -415,6 +419,7 @@ pub fn build(i: &Inputs) -> Status {
             ax: None,
             suspend_reason: None,
             permissions: i.permissions,
+            notice: None,
         },
     }
 }
@@ -504,6 +509,10 @@ pub fn render(s: &Status) -> String {
             "permissions",
             &text::permissions_row(&p.missing(), app),
         ));
+        out.push('\n');
+    }
+    if let Some(n) = s.notice.as_deref().filter(|_| s.state == State::Running) {
+        out.push_str(&text::status_row("notice", n));
         out.push('\n');
     }
     if s.state == State::Running {

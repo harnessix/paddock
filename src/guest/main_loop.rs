@@ -540,6 +540,7 @@ impl<'a, P: Platform> Session<'a, P> {
             Request::WindowMinimize { id } => self.window(req, id, WindowOp::Minimize),
             Request::WindowClose { id } => self.window(req, id, WindowOp::Close),
             Request::WindowFocus { id } => self.window(req, id, WindowOp::Focus),
+            Request::WindowFullScreen { id, on } => self.window(req, id, WindowOp::FullScreen(on)),
             Request::AppLaunch { path, args, env } => {
                 if busy {
                     Reply::error(req, ErrorCode::Busy, "an app already runs in the guest")

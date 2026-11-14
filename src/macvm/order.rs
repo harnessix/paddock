@@ -41,10 +41,17 @@ pub struct Entry {
     pub focused: bool,
     /// The host window is on the active Space.
     pub space_active: bool,
-    /// The window is in the guest's full screen, and so the host window
-    /// in the host's.
+    /// The host window is in the host's full screen, with the guest
+    /// window at the size of the host screen. The guest's own full screen
+    /// is never kept: it lies on a guest Space as wide as the guest
+    /// display, which the host cannot show.
     pub full_screen: bool,
     pub chrome: Chrome,
+    /// The guest frame before the full screen, for the way back.
+    pub saved: Option<Frame>,
+    /// The host asked the guest to leave its full screen: reports of the
+    /// full screen until the guest left it are the same transition.
+    pub leaving: bool,
 }
 
 /// The chrome of a guest window as the host uses it: the title bar of
@@ -60,6 +67,23 @@ pub fn chrome_of(w: &Window) -> Chrome {
         resizable: w.resizable,
         radius: w.radius,
     }
+}
+
+/// The menu bar of the guest: a guest window starts below it.
+pub const GUEST_MENU_BAR: f64 = 25.0;
+
+/// The guest frame of a window in the host's full screen: the size of
+/// the host screen `screen` (in points) under the guest's menu bar, at
+/// the window's place in the guest. The host window in full screen shows
+/// it from its top left, so the whole window fits the screen of your Mac,
+/// whatever the size of the guest display.
+pub fn fit_to_screen(frame: Frame, screen: Rect) -> Frame {
+    Frame::new(
+        frame.x.max(0.0),
+        GUEST_MENU_BAR,
+        screen.w.max(1.0),
+        (screen.h - GUEST_MENU_BAR).max(1.0),
+    )
 }
 
 /// True when the host window of this level goes to the Dock with its
@@ -115,6 +139,15 @@ pub enum Change {
     /// The title bar, the buttons, the radius or the movable and
     /// resizable flags of the window changed.
     Chrome(u32, Chrome),
+    /// The guest window entered the guest's full screen: the session asks
+    /// the guest to leave it (`window.full_screen` off) and then sizes the
+    /// guest window to the host screen (`enter`), or moves it back to
+    /// `back`. Before the `FullScreen` of the same event.
+    LeaveGuestFullScreen {
+        id: u32,
+        enter: bool,
+        back: Option<Frame>,
+    },
 }
 
 /// What a click on the Dock icon does when no session window shows.
@@ -333,6 +366,23 @@ impl Windows {
             .all(|e| e.minimized)
     }
 
+    /// The host window left the host's full screen by itself (Mission
+    /// Control, the Esc key of macOS): the guest window goes back to its
+    /// frame from before. Nothing when the session ended the full screen.
+    pub fn on_host_full_screen_exit(&mut self, id: u32) -> Vec<Request> {
+        let Some(e) = self.entries.get_mut(&id) else {
+            return Vec::new();
+        };
+        if !e.full_screen {
+            return Vec::new();
+        }
+        e.full_screen = false;
+        e.saved
+            .take()
+            .map(|frame| vec![Request::WindowMove { id, frame }])
+            .unwrap_or_default()
+    }
+
     /// AppKit was asked to close a host window: the guest closes the
     /// window with its close button, as the app expects (`window.close`).
     /// The host window goes when the guest reports the window removed.
@@ -439,11 +489,24 @@ impl Windows {
             space_active: true,
             full_screen,
             chrome: chrome.clone(),
+            saved: None,
+            leaving: full_screen,
         };
         match self.entries.get_mut(&w.id) {
             None => {
                 self.entries.insert(w.id, entry);
                 out.push(Change::Open(shown));
+                if full_screen {
+                    // A window that is in the guest's full screen already
+                    // (an agent restart, an app that starts so): the host
+                    // window opens in full screen, the guest window leaves
+                    // its own.
+                    out.push(Change::LeaveGuestFullScreen {
+                        id: w.id,
+                        enter: true,
+                        back: None,
+                    });
+                }
             }
             Some(e) if e.level != w.level || e.parent != w.parent => {
                 // Another kind of window under the same id: a new host
@@ -453,15 +516,39 @@ impl Windows {
                 out.push(Change::Open(shown));
             }
             Some(e) => {
-                if e.full_screen != full_screen {
-                    e.full_screen = full_screen;
-                    out.push(Change::FullScreen(w.id, full_screen));
+                let guest_full = full_screen;
+                if guest_full && !e.leaving {
+                    // The green button or Ctrl-Cmd-F reached the guest:
+                    // the host full screen goes on, or off when it is on.
+                    e.leaving = true;
+                    if e.full_screen {
+                        e.full_screen = false;
+                        out.push(Change::LeaveGuestFullScreen {
+                            id: w.id,
+                            enter: false,
+                            back: e.saved.take(),
+                        });
+                        out.push(Change::FullScreen(w.id, false));
+                    } else {
+                        e.full_screen = true;
+                        e.saved = Some(e.frame);
+                        out.push(Change::LeaveGuestFullScreen {
+                            id: w.id,
+                            enter: true,
+                            back: None,
+                        });
+                        out.push(Change::FullScreen(w.id, true));
+                    }
+                } else if !guest_full {
+                    e.leaving = false;
                 }
-                if e.chrome != chrome {
+                if e.chrome != chrome && !guest_full {
                     e.chrome = chrome.clone();
                     out.push(Change::Chrome(w.id, chrome));
                 }
-                if !e.frame.near(&frame, EPS) {
+                // The frame of the guest's full screen is not followed: the
+                // guest leaves it at once.
+                if !guest_full && !e.frame.near(&frame, EPS) {
                     e.frame = frame;
                     out.push(Change::Move(w.id, frame));
                 }
@@ -497,6 +584,10 @@ impl Change {
             Change::Focus(id) => format!("focus {id}"),        // not user text
             Change::Refuse { id, reason, .. } => format!("refuse {id} {reason:?}"), // not user text
             Change::FullScreen(id, on) => format!("full screen {id} {on}"), // not user text
+            Change::LeaveGuestFullScreen { id, enter, .. } => {
+                let host = if *enter { "on" } else { "off" };
+                format!("leave guest full screen {id}, host {host}") // not user text
+            }
             Change::Chrome(id, c) => {
                 let (bar, radius) = (c.title_bar, c.radius);
                 format!("chrome {id} bar {bar} radius {radius:?}") // not user text

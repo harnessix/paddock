@@ -72,6 +72,7 @@ pub(super) fn every_request() -> Vec<Request> {
         },
         Request::AgentRestart,
         Request::AppReopen,
+        Request::WindowFullScreen { id: 1, on: false },
         Request::InputSet {
             sources: vec![],
             current: "x".into(),
@@ -129,6 +130,7 @@ pub(super) fn every_request() -> Vec<Request> {
             | Request::WindowMinimize { .. }
             | Request::WindowClose { .. }
             | Request::WindowFocus { .. }
+            | Request::WindowFullScreen { .. }
             | Request::AppLaunch { .. }
             | Request::AppReopen
             | Request::AppQuit { .. }

@@ -506,3 +506,23 @@ fn the_permissions_row_names_the_missing_ones_and_the_repair() {
     });
     assert!(render(&build(&i)).contains("Accessibility and Screen Recording: yes"));
 }
+
+/// A window that the session took out of the guest's full screen: the
+/// status of the running session says so.
+#[test]
+fn the_notice_of_the_session_is_a_row() {
+    let mut r = record();
+    r.notice = Some("window 49 went to the full screen of the guest".into());
+    let s = build(&inputs(Some(r), Some(stamp(false, false)), Start::Warm));
+    let out = render(&s);
+    assert!(
+        out.contains("notice            window 49 went to the full screen of the guest"),
+        "{out}"
+    );
+    assert_eq!(
+        serde_json::to_value(&s).unwrap()["notice"],
+        "window 49 went to the full screen of the guest"
+    );
+    let stopped = build(&inputs(None, Some(stamp(true, true)), Start::Warm));
+    assert!(!render(&stopped).contains("notice"));
+}

@@ -416,6 +416,17 @@ impl Ax {
                 }
                 r
             }
+            WindowOp::FullScreen(on) => {
+                // SAFETY: constants of Core Foundation.
+                let v: &CFBoolean = if on {
+                    unsafe { kCFBooleanTrue }
+                } else {
+                    unsafe { kCFBooleanFalse }
+                }
+                .ok_or((ErrorCode::Internal, "no kCFBoolean".into()))?;
+                // SAFETY: a valid attribute name and value.
+                unsafe { el.set_attribute_value(&CFString::from_static_str("AXFullScreen"), v) }
+            }
             WindowOp::Minimize => {
                 // SAFETY: a constant of Core Foundation.
                 let t: &CFBoolean = unsafe { kCFBooleanTrue }

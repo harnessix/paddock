@@ -48,6 +48,23 @@ fn launch_timeout() {
 }
 
 #[test]
+fn guest_full_screen_left() {
+    has(
+        &t::guest_full_screen_left(49, true),
+        &[
+            "window 49",
+            "full screen of the guest",
+            "on your Mac",
+            "Ctrl-Cmd-F",
+        ],
+    );
+    has(
+        &t::guest_full_screen_left(49, false),
+        &["window 49", "back at its size"],
+    );
+}
+
+#[test]
 fn reopen_failed() {
     has(
         &t::reopen_failed("LSOpenURLsWithRole() failed"),

@@ -32,6 +32,16 @@ pub fn launch_timeout(path: &Path, wait: Duration) -> String {
     )
 }
 
+/// The host took a window out of the guest's full screen, for the event
+/// log and `paddock app status`.
+pub fn guest_full_screen_left(id: u32, host_full: bool) -> String {
+    if host_full {
+        format!("window {id} went to the full screen of the guest, which your Mac cannot show: paddock took it out and shows it in full screen on your Mac instead, at the size of your screen. The green button or Ctrl-Cmd-F ends it")
+    } else {
+        format!("window {id} left the full screen on your Mac and is back at its size from before")
+    }
+}
+
 /// `app.reopen`: `open` of the running app failed.
 pub fn reopen_failed(detail: &str) -> String {
     format!("the reopen of the app failed: open: {detail}")

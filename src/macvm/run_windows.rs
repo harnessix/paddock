@@ -13,7 +13,7 @@
 use super::crop::Display;
 use super::dock::{AppDelegate, DockAction};
 use super::order::{Change, Reason, Windows};
-use super::proto::{Request, WindowsEvent};
+use super::proto::{Frame, Request, WindowsEvent};
 use super::run::{Event, Session, Why};
 use super::run_input::InputShell;
 use super::run_vm::{Bench, Vm};
@@ -213,6 +213,9 @@ impl Session<'_> {
                     self.events
                         .record("window", "opened", &[("id", w.id as f64)]);
                 }
+                Change::LeaveGuestFullScreen { id, enter, back } => {
+                    self.leave_guest_full_screen(*id, *enter, *back);
+                }
                 Change::Close(id) => {
                     self.events
                         .record("window", "closed", &[("id", *id as f64)]);
@@ -251,6 +254,29 @@ impl Session<'_> {
         self.shell.windows.reposition(&again, &self.shell.places);
         self.update_covers();
         self.dock_windows();
+    }
+
+    /// The guest window of `id` entered the guest's full screen: the guest
+    /// leaves it, and the guest window gets the size of the host screen
+    /// that shows it (`enter`), or its frame from before (`back`). The
+    /// event log and `paddock app status` say so.
+    fn leave_guest_full_screen(&mut self, id: u32, enter: bool, back: Option<Frame>) {
+        self.send(Request::WindowFullScreen { id, on: false }, Why::Other);
+        let to = if enter {
+            let screen = self.shell.windows.screen_of(id);
+            self.shell
+                .order
+                .get(id)
+                .map(|e| super::order::fit_to_screen(e.saved.unwrap_or(e.frame), screen))
+        } else {
+            back
+        };
+        if let Some(frame) = to {
+            self.send(Request::WindowMove { id, frame }, Why::Other);
+        }
+        let line = text::guest_full_screen_left(id, enter);
+        self.events.record("window", &line, &[("id", id as f64)]);
+        self.update_record(|v| v["notice"] = serde_json::json!(line));
     }
 
     /// The windows of the Dock menu, and whether any of them shows.
