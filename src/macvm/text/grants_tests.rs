@@ -129,7 +129,7 @@ fn grant_bad_line() {
 
 #[test]
 fn grant_bad_network() {
-    assert!(super::grant_bad_network("egress").contains("not one of ask, allowlist or none"));
+    assert!(super::grant_bad_network("host").contains("not one of ask, allowlist, egress or none"));
 }
 
 #[test]

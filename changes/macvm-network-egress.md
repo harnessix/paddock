@@ -1,0 +1,1 @@
+- New: `paddock app network NAME egress` is a debug mode for an app in the macOS guest. It allows every connection, also those of the guest system and of processes that the proxy cannot name. Rules that deny still apply.

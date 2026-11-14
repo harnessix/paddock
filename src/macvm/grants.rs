@@ -723,8 +723,10 @@ pub fn for_start(profile: &Profile, roots: &[shares::Root]) -> (Vec<shares::Root
     (merge_roots(roots, &g), g)
 }
 
-/// The network mode words that `paddock app network` sets.
-pub const NETWORK_MODES: [&str; 3] = ["ask", "allowlist", "none"];
+/// The network mode words that `paddock app network` sets. `egress` is the
+/// debug mode: every connection is allowed, also those of the guest system
+/// and of processes that the guest proxy cannot name. Deny rules still apply.
+pub const NETWORK_MODES: [&str; 4] = ["ask", "allowlist", "egress", "none"];
 
 #[cfg(test)]
 #[path = "grants_tests.rs"]

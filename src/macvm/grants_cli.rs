@@ -585,7 +585,7 @@ pub fn share_list(env: &HostEnv, name: &str, json: bool) -> Result<i32> {
     Ok(0)
 }
 
-/// `paddock app network NAME ask|allowlist|none`.
+/// `paddock app network NAME ask|allowlist|egress|none`.
 pub fn network(env: &HostEnv, name: &str, mode: &str, json: bool) -> Result<i32> {
     if !grants::NETWORK_MODES.contains(&mode) {
         bail!(text::grant_bad_network(mode));

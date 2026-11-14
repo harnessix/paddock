@@ -80,9 +80,11 @@ fn every_line_parses_back_to_its_op() {
     ] {
         assert!(Op::parse(bad).is_err(), "{bad}");
     }
-    assert!(Op::parse("network egress")
+    // egress is the debug mode that allows every connection.
+    assert!(matches!(Op::parse("network egress"), Ok(Op::Network { mode }) if mode == "egress"));
+    assert!(Op::parse("network host")
         .unwrap_err()
-        .contains("ask, allowlist or none"));
+        .contains("ask, allowlist, egress or none"));
 }
 
 #[test]

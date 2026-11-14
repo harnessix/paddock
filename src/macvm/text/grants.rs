@@ -25,7 +25,7 @@ pub fn grants_damaged(path: &Path, e: &dyn Display) -> String {
 /// The grants file names a network mode that this paddock does not set.
 pub fn grants_bad_network(path: &Path, word: &str) -> String {
     format!(
-        "the grants file {} names the network mode {word:?}, which is not ask, allowlist or none. paddock does not change it. Repair it, or move it away and set the network again with paddock app network",
+        "the grants file {} names the network mode {word:?}, which is not ask, allowlist, egress or none. paddock does not change it. Repair it, or move it away and set the network again with paddock app network",
         shown(path)
     )
 }
@@ -33,7 +33,7 @@ pub fn grants_bad_network(path: &Path, word: &str) -> String {
 /// The grants file is gone, but the profile kept grants before.
 pub fn grants_missing(path: &Path) -> String {
     format!(
-        "the grants file {} is missing, but this profile saved grants before. To start again with no extra grants, set the network: paddock app network NAME ask|allowlist|none",
+        "the grants file {} is missing, but this profile saved grants before. To start again with no extra grants, set the network: paddock app network NAME ask|allowlist|egress|none",
         shown(path)
     )
 }
@@ -117,7 +117,7 @@ pub fn grant_bad_line(rest: &str) -> String {
 
 /// `paddock app network NAME` with another word.
 pub fn grant_bad_network(w: &str) -> String {
-    format!("the network mode {w:?} is not one of ask, allowlist or none")
+    format!("the network mode {w:?} is not one of ask, allowlist, egress or none")
 }
 
 /// The folder is shared already.

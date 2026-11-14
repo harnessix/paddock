@@ -9,7 +9,7 @@
 //! The lines, after `grant `:
 //!
 //! - `share add ro|rw PATH`, `share remove PATH`, `share mode ro|rw PATH`
-//! - `network ask|allowlist|none`
+//! - `network ask|allowlist|egress|none`
 //! - `clipboard on|off on|off` (to the app, from the app)
 //! - `list`
 //! - `rule add JSON` (a [`RuleAdd`]: a rule of this session only, also
