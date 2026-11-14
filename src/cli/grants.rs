@@ -121,7 +121,10 @@ pub(crate) fn run(env: &HostEnv, cmd: GrantsCmd) -> Result<i32> {
             ShareCmd::List { json } => grants_cli::share_list(env, &name, json),
             ShareCmd::Keep { path, json } => grants_cli::share_keep(env, &name, &path, json),
         },
-        GrantsCmd::Network { name, mode, json } => grants_cli::network(env, &name, &mode, json),
+        // The old name of `paddock net mode app:NAME MODE`.
+        GrantsCmd::Network { name, mode, json } => {
+            super::net::mode_cmd(env, &paddock::net::Subject::app(&name), Some(&mode), json)
+        }
         GrantsCmd::Clipboard {
             name,
             to_app,

@@ -1,0 +1,30 @@
+{
+  "v": 2,
+  "subjects": [
+    {
+      "subject": {
+        "kind": "app",
+        "name": "sample-notes",
+        "id": "app:sample-notes"
+      },
+      "running": false,
+      "backend": "macvm",
+      "mode": "ask",
+      "mode_source": "default",
+      "enforcement": {
+        "point": "guest-proxy",
+        "observed": true,
+        "observed_reason": null,
+        "process": "reported",
+        "can_ask": true,
+        "notes": []
+      },
+      "counts": {
+        "allowed": 0,
+        "denied": 0,
+        "asked": 0
+      },
+      "rules": 5
+    }
+  ]
+}

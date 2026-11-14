@@ -1,0 +1,46 @@
+{
+  "v": 2,
+  "subject": {
+    "kind": "app",
+    "name": "sample-notes",
+    "id": "app:sample-notes"
+  },
+  "host": "api.example.com",
+  "port": 443,
+  "process": "com.example.notes",
+  "mode": "api",
+  "mode_source": "default",
+  "decision": "allow",
+  "step": "default",
+  "rule": "listed",
+  "steps": [
+    {
+      "step": "guard",
+      "result": "pass",
+      "detail": "a host name. The proxy also refuses plain HTTP and an SNI that differs from the host"
+    },
+    {
+      "step": "mode",
+      "result": "pass",
+      "detail": "api"
+    },
+    {
+      "step": "list",
+      "result": "pass",
+      "rule": "seed-4b5977",
+      "source": "profile",
+      "origin": "profile sample-notes [network] endpoints",
+      "lifetime": "always"
+    },
+    {
+      "step": "rule",
+      "result": "pass",
+      "detail": "no rule matches"
+    },
+    {
+      "step": "default",
+      "result": "allow",
+      "detail": "api"
+    }
+  ]
+}

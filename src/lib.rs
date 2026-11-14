@@ -65,6 +65,7 @@ pub mod mcp;
 pub mod memory;
 pub mod mise;
 pub mod monitor;
+pub mod net;
 pub mod note;
 pub mod omarchy;
 pub mod omarchy_usage;

@@ -138,3 +138,24 @@ paddock-host boundary          # inside the sandbox: its own log, read-only
 ```
 
 `paddock ps --json` shows `boundary_count` for each sandbox, and the bar panel shows the count on the row with the command that reads the log. File access that the kernel refuses inside the sandbox is not in the log: paddock does not trace the file system.
+
+### Rules and decisions: `paddock net`
+
+`paddock net` shows the network rules of a subject and why a connection is allowed or denied. A subject is the owner of a set of rules. This version knows the app profiles of the macOS guest: `app:NAME`, or `app:NAME--N` for instance N. A bare name is an app profile too.
+
+```sh
+paddock net                                   # the subjects, their mode, rules and counts
+paddock net rules app:notes allow api.example.com
+paddock net log app:notes --limit 20          # the recent connections
+paddock net mode app:notes                    # the mode, and where it comes from
+paddock net explain app:notes api.example.com:443 --process com.example.notes
+paddock net check                             # every rule source, with what is wrong
+```
+
+`paddock net rules`, `log` and `mode` are the commands `paddock app rules`, `paddock app connections` and `paddock app network`. They take the same flags and print the same JSON (`v = 1`).
+
+`paddock net explain` runs the decision without a connection and prints each step: the fixed guards, the mode, the list of modes `api` and `allowlist`, the rules, and the default of the mode. The first step that decides ends the walk. Without `--process`, the process is one that the guest proxy cannot name. In mode `ask`, the gate of the guest also denies a process outside the app at once.
+
+`paddock net check` exits with 1 when a rules file does not parse. It warns about an IP address in `[network] endpoints` or `allow`, because modes `api` and `allowlist` take host names only. It also warns about a rule for the process `unknown` and about a rule that never decides, because another rule of the same process, host and port wins the tie.
+
+`paddock net status`, `explain` and `check` print JSON with `v = 2` when you add `--json`.

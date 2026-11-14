@@ -1,0 +1,38 @@
+{
+  "v": 2,
+  "subject": {
+    "kind": "app",
+    "name": "sample-notes",
+    "id": "app:sample-notes"
+  },
+  "host": "new.example.com",
+  "port": 443,
+  "process": null,
+  "mode": "egress",
+  "mode_source": "default",
+  "decision": "allow",
+  "step": "default",
+  "rule": "egress",
+  "steps": [
+    {
+      "step": "guard",
+      "result": "pass",
+      "detail": "the proxy applies the fixed guards when it connects: the host itself, host loopback, the LAN"
+    },
+    {
+      "step": "mode",
+      "result": "pass",
+      "detail": "egress"
+    },
+    {
+      "step": "rule",
+      "result": "pass",
+      "detail": "no rule matches"
+    },
+    {
+      "step": "default",
+      "result": "allow",
+      "detail": "egress"
+    }
+  ]
+}

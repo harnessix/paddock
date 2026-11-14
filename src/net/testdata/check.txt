@@ -1,0 +1,5 @@
+app:sample-notes         warning 10.0.0.5 is an IP address in [network] endpoints or allow. Modes api and allowlist take host names only, so paddock ignores it
+app:sample-notes         warning "a b" in seed_hosts is not a host name, an IP address or *.name, and the session skips it
+app:sample-notes         warning rule-dddddd is a rule for the process unknown. It matches only connections that the guest proxy cannot name. Use * for every process
+app:sample-notes         warning rule-cccccc never decides: rule-aaaaaa has the same process, host and port and wins the tie
+1 subjects, 0 errors, 4 warnings

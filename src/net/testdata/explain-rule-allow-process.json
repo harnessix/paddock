@@ -1,0 +1,35 @@
+{
+  "v": 2,
+  "subject": {
+    "kind": "app",
+    "name": "sample-notes",
+    "id": "app:sample-notes"
+  },
+  "host": "a.cdn.example.com",
+  "port": 80,
+  "process": "com.example.notes",
+  "mode": "egress",
+  "mode_source": "default",
+  "decision": "allow",
+  "step": "rule",
+  "rule": "rule-bbbbbb",
+  "steps": [
+    {
+      "step": "guard",
+      "result": "pass",
+      "detail": "the proxy applies the fixed guards when it connects: the host itself, host loopback, the LAN"
+    },
+    {
+      "step": "mode",
+      "result": "pass",
+      "detail": "egress"
+    },
+    {
+      "step": "rule",
+      "result": "allow",
+      "rule": "rule-bbbbbb",
+      "source": "you",
+      "lifetime": "always"
+    }
+  ]
+}

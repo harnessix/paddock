@@ -1,0 +1,23 @@
+{
+  "v": 2,
+  "subject": {
+    "kind": "app",
+    "name": "sample-notes",
+    "id": "app:sample-notes"
+  },
+  "host": "10.0.0.5",
+  "port": 443,
+  "process": null,
+  "mode": "allowlist",
+  "mode_source": "default",
+  "decision": "deny",
+  "step": "guard",
+  "rule": "guard:ip-literal",
+  "steps": [
+    {
+      "step": "guard",
+      "result": "deny",
+      "detail": "an IP address, not a host name"
+    }
+  ]
+}

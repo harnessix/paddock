@@ -79,27 +79,75 @@ impl Allowlist {
     }
 
     /// Whether `host:port` is on the list. The error is the reason, for the
-    /// audit log.
+    /// audit log. The list step of `crate::net::decide` decides it.
     pub fn check(&self, host: &str, port: u16) -> Result<(), String> {
-        if is_ip(host) {
-            return Err("an IP address, not a host name".into());
-        }
-        let h = norm(host);
-        let name_ok = |e: &Entry| {
-            if e.subdomains {
-                h.len() > e.host.len() + 1 && h.ends_with(&format!(".{}", e.host))
-            } else {
-                h == e.host
+        crate::net::list_check(&self.rules(), host, port)
+            .map(|_| ())
+            .map_err(crate::net::ListMiss::reason)
+    }
+
+    /// The list as rules of paddock's network model: one allow rule for
+    /// every process (`app = "*"`) per entry, `*.HOST` for subdomains, and
+    /// the port of the entry. The list does not know the source of an
+    /// entry, so the rules have the id `list-` and a hash, and `by =
+    /// "profile"`; `crate::net::sources` gives the real source words.
+    pub fn rules(&self) -> Vec<crate::net::Rule> {
+        use crate::net::rule::{Port, Rule, Scope, Verdict, BY_PROFILE};
+        self.entries
+            .iter()
+            .map(|e| {
+                let host = if e.subdomains {
+                    format!("*.{}", e.host) // not user text
+                } else {
+                    e.host.clone()
+                };
+                Rule {
+                    id: format!(
+                        "list-{}",
+                        crate::net::rule::hash6(&[&host, &e.port.to_string()])
+                    ),
+                    app: "*".into(),
+                    team: None,
+                    host,
+                    port: Port::Num(e.port),
+                    verdict: Verdict::Allow,
+                    scope: Scope::Always,
+                    made: String::new(),
+                    expires: None,
+                    by: BY_PROFILE.into(),
+                }
+            })
+            .collect()
+    }
+
+    /// The list of a set of rules: the rules of the list step (allow, every
+    /// process, no team, not ended) with a host name and one port. The ids
+    /// of the other rules come back as the second value: a list entry
+    /// cannot hold an IP address, `*` or every port.
+    pub fn from_rules(rules: &[crate::net::Rule]) -> (Self, Vec<String>) {
+        use crate::net::rule::Port;
+        let now = crate::state::now();
+        let mut entries = Vec::new();
+        let mut skipped = Vec::new();
+        for r in rules {
+            let item = match r.port {
+                Port::Num(p) if crate::net::in_list(r, now) => format!("{}:{p}", r.host),
+                _ => {
+                    skipped.push(r.id.clone());
+                    continue;
+                }
+            };
+            let (one, bad) = Self::parse(&[item]);
+            match one.entries.into_iter().next() {
+                Some(e) if bad.is_empty() => {
+                    if !entries.contains(&e) {
+                        entries.push(e);
+                    }
+                }
+                _ => skipped.push(r.id.clone()),
             }
-        };
-        let named: Vec<&Entry> = self.entries.iter().filter(|e| name_ok(e)).collect();
-        if named.is_empty() {
-            return Err("not on the list".into());
         }
-        if !named.iter().any(|e| e.port == port) {
-            return Err(format!("port {port} is not allowed"));
-        }
-        Ok(())
+        (Self { entries }, skipped)
     }
 }
 

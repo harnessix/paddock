@@ -325,6 +325,7 @@ fn real_main() -> Result<i32> {
             json,
         } => cli::forage::run(&env, agents, refresh, json),
         Cmd::Monitor { cmd } => cli::monitor::run(&env, cmd),
+        Cmd::Net { cmd } => cli::net::run(&env, cmd),
         Cmd::Device { cmd } => cli::device::run(&env, cmd),
         Cmd::Timer { cmd } => cli::timer::run(&env, cmd),
         Cmd::Logins { cmd } => cli::logins::run(&env, cmd),

@@ -413,9 +413,12 @@ pub(crate) fn app_cmd(env: &HostEnv, cmd: AppCmd) -> Result<i32> {
         }
         AppCmd::Backups { name, inst } => super::app_guest::backups_cmd(env, &name, inst.n()),
         AppCmd::Grants(cmd) => super::grants::run(env, cmd),
-        AppCmd::Rules { name, cmd } => super::rules::rules(env, &name, cmd),
+        // The old names of `paddock net rules|log app:NAME`.
+        AppCmd::Rules { name, cmd } => {
+            super::net::rules(env, &paddock::net::Subject::app(&name), cmd)
+        }
         AppCmd::Connections { name, limit, json } => {
-            super::rules::connections(env, &name, limit, json)
+            super::net::log(env, &paddock::net::Subject::app(&name), limit, json)
         }
         AppCmd::Log {
             name,
