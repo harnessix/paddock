@@ -385,7 +385,7 @@ fn explain_golden_output_per_step() {
         let d = crate::macvm::firewall::decide(*mode, Some(&list), &a.rules(), &conn);
         assert_eq!(d.word(), e.decision, "{name}");
     }
-    golden("explain.txt", &text);
+    golden("explain.snap", &text);
 }
 
 #[test]
@@ -431,7 +431,7 @@ fn check_finds_what_does_not_do_what_it_seems() {
     let mut j = serde_json::to_string_pretty(&c).unwrap();
     j.push('\n');
     golden("check.json", &j);
-    golden("check.txt", &super::text::check(&c));
+    golden("check.snap", &super::text::check(&c));
 
     // A file that does not parse is an error, and the exit is 1.
     let fw = w.env.paddock_config().join("firewall");
@@ -452,7 +452,7 @@ fn status_golden_output() {
     let mut j = serde_json::to_string_pretty(&s).unwrap();
     j.push('\n');
     golden("status.json", &j);
-    golden("status.txt", &super::text::status(&s));
+    golden("status.snap", &super::text::status(&s));
     let every = app::status(&w.env, None).unwrap();
     assert!(every
         .subjects
