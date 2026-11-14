@@ -14,17 +14,10 @@ paths = ["/usr/lib/chatgpt/ChatGPT", "/opt/ChatGPT/ChatGPT"]
 # the host keyring.
 args = ["--ozone-platform=wayland", "--no-sandbox", "--password-store=gnome-libsecret"]
 
-# Codex in the app runs each command in a sandbox of its own: sandbox-exec
-# on macOS, bubblewrap on Linux. Neither nests inside paddock's sandbox
-# ("sandbox_apply: Operation not permitted"), so no command runs, not even
-# pwd. paddock is the boundary: Codex runs commands without its own sandbox.
-# The value goes into the sandbox copy of config.toml only.
-# https://developers.openai.com/codex/config-reference
-[[state.settings]]
-file = ".codex/config.toml"
-format = "toml"
-path = ["sandbox_mode"]
-value = "danger-full-access"
+# Codex in the app runs each command in a sandbox of its own (sandbox-exec
+# on macOS). That sandbox cannot nest inside paddock's sandbox, so only the
+# app's "Full Access" mode runs commands here: paddock is the boundary. The
+# user chooses the mode in the app; paddock does not set it.
 
 [app]
 display_name = "ChatGPT"
