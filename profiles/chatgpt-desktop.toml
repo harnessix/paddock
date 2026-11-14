@@ -16,6 +16,8 @@ args = ["--ozone-platform=wayland", "--no-sandbox", "--password-store=gnome-libs
 
 [app]
 display_name = "ChatGPT"
+# A chat app: it starts without a workspace folder.
+folders_optional = true
 icon = "chatgpt"
 schemes = ["codex"]
 

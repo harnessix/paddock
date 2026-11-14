@@ -841,3 +841,22 @@ fn start_lines_per_start_kind() {
     let warm = start::lines(&plan(Start::Warm)).join("\n");
     assert!(warm.contains("start     warm start, about 6 s\n"), "{warm}");
 }
+
+#[test]
+fn a_chat_app_starts_with_an_empty_private_folder_and_an_editor_needs_one() {
+    let t = tempfile::tempdir().unwrap();
+    let env = test_env(t.path());
+    std::fs::create_dir_all(&env.home).unwrap();
+    // chatgpt-desktop says folders_optional: no refusal, its own empty folder.
+    let roots = roots(&env, "chatgpt-desktop", &[]).unwrap();
+    assert_eq!(roots.len(), 1);
+    assert!(
+        roots[0].ends_with("app-folders/chatgpt-desktop"),
+        "{roots:?}"
+    );
+    assert!(roots[0].is_dir());
+    assert_eq!(std::fs::read_dir(&roots[0]).unwrap().count(), 0);
+    // vscode needs a folder: the refusal stays.
+    let e = roots(&env, "vscode", &[]).unwrap_err().to_string();
+    assert!(e.contains("no workspace folders for vscode"), "{e}");
+}

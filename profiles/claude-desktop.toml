@@ -13,6 +13,8 @@ args = ["--ozone-platform=wayland", "--no-sandbox", "--password-store=gnome-libs
 
 [app]
 display_name = "Claude"
+# A chat app: it starts without a workspace folder.
+folders_optional = true
 icon = "claude-desktop"
 schemes = ["claude"]
 

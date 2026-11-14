@@ -256,12 +256,24 @@ pub fn roots(env: &HostEnv, name: &str, cli: &[PathBuf]) -> Result<Vec<PathBuf>>
             .map(|a| a.roots.iter().map(|r| env.expand(r, &env.home)).collect())
             .unwrap_or_default()
     };
-    if raw.is_empty() {
-        bail!(
-            "no workspace folders for {name}. Name them: paddock app run {name} ~/src/project, \
-             or save them: paddock app install {name} ~/src/project"
-        );
-    }
+    let raw = if raw.is_empty() {
+        let optional = app_profile(env, name)
+            .ok()
+            .and_then(|p| p.app)
+            .is_some_and(|a| a.folders_optional);
+        if !optional {
+            bail!(
+                "no workspace folders for {name}. Name them: paddock app run {name} ~/src/project, \
+                 or save them: paddock app install {name} ~/src/project"
+            );
+        }
+        // A chat app with no folder: an empty private folder of its own.
+        let dir = env.paddock_data().join("app-folders").join(name);
+        crate::privfs::dir(&dir).with_context(|| format!("cannot make {}", dir.display()))?;
+        vec![dir]
+    } else {
+        raw
+    };
     // The roots are resolved again at each start. A symlink on the way inside
     // a folder a sandbox can write (another root, a sandbox home) is refused:
     // a sandbox could have planted it to point the root somewhere else.

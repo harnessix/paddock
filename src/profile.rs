@@ -150,6 +150,10 @@ pub struct AppProfile {
     /// open the folders they are given.
     #[serde(default)]
     pub open_roots: bool,
+    /// The app works with no workspace folder (a chat app). A start with
+    /// none gives it an empty private folder instead of a refusal.
+    #[serde(default)]
+    pub folders_optional: bool,
     pub macos: Option<MacApp>, // The app on macOS, run with Seatbelt.
 }
 
