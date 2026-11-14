@@ -71,7 +71,7 @@ fn every_line_parses_back_to_its_op() {
         "share add xx /a",
         "share add ro relative",
         "share drop /a",
-        "network egress",
+        "network host",
         "network",
         "clipboard on",
         "clipboard on maybe",

@@ -152,6 +152,15 @@ fn an_unknown_name_is_refused() {
 }
 
 #[test]
+fn the_debug_mode_egress_is_a_network_mode_that_the_profile_keeps() {
+    let w = world();
+    network(&w.env, APP, "egress", true).unwrap();
+    assert_eq!(saved(&w).network.as_deref(), Some("egress"));
+    network(&w.env, APP, "ask", true).unwrap();
+    assert_eq!(saved(&w).network.as_deref(), Some("ask"));
+}
+
+#[test]
 fn a_stopped_profile_keeps_the_change_for_the_next_start() {
     let w = world();
     share_add(&w.env, APP, &w.docs, false, false, true).unwrap();
@@ -172,7 +181,7 @@ fn a_stopped_profile_keeps_the_change_for_the_next_start() {
     assert!(!saved(&w).shares[0].read_only);
     network(&w.env, APP, "none", true).unwrap();
     assert_eq!(saved(&w).network.as_deref(), Some("none"));
-    assert!(network(&w.env, APP, "egress", true).is_err());
+    assert!(network(&w.env, APP, "host", true).is_err());
     clipboard(&w.env, APP, Some(false), None, true).unwrap();
     let c = saved(&w).clipboard;
     assert!(!c.to_app && c.from_app);
