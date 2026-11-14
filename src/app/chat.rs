@@ -44,6 +44,8 @@ mod tests {
         assert!(chat[0].ends_with("app-folders/chatgpt-desktop"), "{chat:?}");
         assert!(chat[0].is_dir());
         assert_eq!(std::fs::read_dir(&chat[0]).unwrap().count(), 0);
+        // The folder guard of the start lets it through.
+        crate::folder_check::enforce(&env, &chat[0], false, true).unwrap();
         // vscode needs a folder: the refusal stays.
         let e = roots(&env, "vscode", &[]).unwrap_err().to_string();
         assert!(e.contains("no workspace folders for vscode"), "{e}");

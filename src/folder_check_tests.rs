@@ -18,6 +18,7 @@ fn ctx_at(home: &str) -> Ctx {
             (data.join("worktrees"), 2),
             (data.join("scratch"), 1),
             (h.join(".cache/paddock/doctor-runs"), 2),
+            (data.join("app-folders"), 1),
         ],
         user_dirs: vec![h.join("Dokumente")],
         allow_wide: Vec::new(),
@@ -145,6 +146,7 @@ fn paddock_folders_are_refused_but_worktrees_and_scratch_projects_pass() {
         "/home/demo/.local/state/paddock/runs/x",
         "/home/demo/.cache/paddock/doctor-runs",
         "/home/demo/.cache/paddock/doctor-runs/12-ab",
+        "/home/demo/.local/share/paddock/app-folders",
     ] {
         assert!(refused(&ctx, p), "{p}");
     }
@@ -153,6 +155,7 @@ fn paddock_folders_are_refused_but_worktrees_and_scratch_projects_pass() {
         "/home/demo/.local/share/paddock/worktrees/repo/claude-1a2b/src",
         "/home/demo/.local/share/paddock/scratch/codex",
         "/home/demo/.cache/paddock/doctor-runs/12-ab/project",
+        "/home/demo/.local/share/paddock/app-folders/chatgpt-desktop",
     ] {
         assert!(!refused(&ctx, p), "{p}: {:?}", hard(&ctx, Path::new(p)));
     }
