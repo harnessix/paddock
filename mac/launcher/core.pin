@@ -3,5 +3,5 @@
 # `paddock --launcher-protocol` (tests/fixtures/launcher-protocol).
 # To move the pin, copy those folders from the new core commit into
 # Fixtures/core and change both lines.
-version=0.2.4
-commit=ba5a1f6278e9e78f52f603201912174437080553
+version=0.2.5
+commit=ceb79b98af73bb1cedd1e4c955b721ac874aa217

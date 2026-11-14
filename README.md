@@ -56,7 +56,7 @@ secrets. See `paddock help environment` for the details and controls.
 From a release clone:
 
 ```sh
-git clone --branch v0.2.4 https://github.com/harnessix/paddock
+git clone --branch v0.2.5 https://github.com/harnessix/paddock
 cd paddock
 bin/install
 ```
@@ -64,12 +64,12 @@ bin/install
 Or download the prebuilt binary and its checksum:
 
 ```sh
-curl -fLO https://github.com/harnessix/paddock/releases/download/v0.2.4/paddock-0.2.4-x86_64-linux.tar.gz
-curl -fLO https://github.com/harnessix/paddock/releases/download/v0.2.4/paddock-0.2.4-x86_64-linux.tar.gz.sha256
-sha256sum -c paddock-0.2.4-x86_64-linux.tar.gz.sha256
-tar -xzf paddock-0.2.4-x86_64-linux.tar.gz
-install -m 755 paddock-0.2.4-x86_64-linux/paddock ~/.local/bin/paddock
-install -m 755 paddock-0.2.4-x86_64-linux/paddock-tui ~/.local/bin/paddock-tui
+curl -fLO https://github.com/harnessix/paddock/releases/download/v0.2.5/paddock-0.2.5-x86_64-linux.tar.gz
+curl -fLO https://github.com/harnessix/paddock/releases/download/v0.2.5/paddock-0.2.5-x86_64-linux.tar.gz.sha256
+sha256sum -c paddock-0.2.5-x86_64-linux.tar.gz.sha256
+tar -xzf paddock-0.2.5-x86_64-linux.tar.gz
+install -m 755 paddock-0.2.5-x86_64-linux/paddock ~/.local/bin/paddock
+install -m 755 paddock-0.2.5-x86_64-linux/paddock-tui ~/.local/bin/paddock-tui
 paddock doctor
 ```
 

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.2.5
+
+- New: `paddock app backend NAME seatbelt|macvm|auto` saves the route of an app on macOS as `[apps.NAME] backend`. `auto` removes the choice. Without an argument, the command shows both routes.
+- New: A profile can lock a route that does not work for the app with `[[app.macos.unavailable]]` (`backend`, `reason`, `issue` and the optional `app_versions`). `paddock app run` and `paddock app backend` refuse a locked route with the reason and the issue. ChatGPT locks the guest route.
+- New: `paddock app list --json`, `paddock app status NAME --json` and `paddock app add PATH --dry-run --json` have `backend`, `backend_saved` and `routes`. The launcher protocol lists the feature `app-routes-v1`.
+- New: The `session` lines of `paddock events --follow --json` tell when an app under Seatbelt starts and ends. These lines have `"backend":"seatbelt"`.
+- New: `paddock app network NAME egress` is a debug mode for an app in the macOS guest. It allows every connection, also those of the guest system and of processes that the proxy cannot name. Rules that deny still apply.
+- New: `paddock macvm permissions [NAME]` shows the permissions of the guest agent that the last session reported. With `--repair`, it sets them again offline on the stopped disks of the golden and of the profiles, in a few seconds and without a rebuild. The data disks stay as they are, and the next start of a repaired profile is a cold boot.
+- New: `paddock app status` and `paddock doctor` show whether the guest agent has the Accessibility and Screen Recording permissions.
+- New: An app profile can carry a known issue of the app in the macOS guest (`guest_notice` of `[app.macos]`). `paddock app run` prints it once at the start. The ChatGPT profile says that the app cannot send messages in a macOS virtual machine and points to https://chatgpt.com.
+- New: `paddock net` shows and changes the network rules of a subject. A subject is the owner of a set of rules, for example `app:notes`. This version has the rules of app profiles of the macOS guest. `paddock net status` lists the subjects with their mode, their rules and the counts of their connection log. `paddock net explain app:NAME HOST[:PORT]` shows each step of the decision for a connection without a connection. `paddock net check` reads every rule source and names files that do not parse, IP addresses in a list of hosts, entries that are no host, and rules that never decide. These three commands print JSON with `v = 2`.
+- New: `paddock net rules`, `paddock net log` and `paddock net mode` are the commands `paddock app rules`, `paddock app connections` and `paddock app network`, with the same output and the same JSON (`v = 1`). The old commands stay.
+- Changed: On macOS, `paddock app run NAME` reads the entitlements of the app's binary to choose the route. An app without Apple's App Sandbox runs under Seatbelt on the Mac and needs no golden image. An App Sandbox app runs in the macOS guest, as before. `--backend macvm` and `--backend seatbelt` still choose the route. The first line of the start names the route and the reason.
+- Changed: ChatGPT for Mac (bundle id `com.openai.codex`) runs under Seatbelt by default, because this build does not use App Sandbox. In the macOS guest it cannot send messages: it waits only 1 second for an Apple DeviceCheck token, and a VM needs about 1.5 seconds.
+- Changed: An app of `paddock app add` without App Sandbox runs under Seatbelt by default. `paddock app add` does not need a golden image for it.
+- Changed: The guest firewall and the host proxy of network modes `api` and `allowlist` use one decision function. No decision changes: a test compares the old and the new decision over the test fixtures and a generated set of hosts, globs, ports, modes and processes.
+- Fix: A Chromium app under Seatbelt gets `MAC_CHROMIUM_TMPDIR`, a short link to a folder in the private temporary folder of the run. Before, Chromium used the per-user temporary folder of macOS, which Seatbelt denies, and the app exited with code 21.
+- Fix: An app under Seatbelt can open links through Launch Services, so a sign-in page opens in the browser. Every app with Chromium's `icudtl.dat` in a framework counts as Electron, also with a renamed framework.
+- Fix: On macOS, `paddock app status NAME` and `paddock app list` show an app that runs under Seatbelt as `running`, with its process and start time. Before, they read only the macOS guest and showed the app as `stopped`. For the Seatbelt route, the facts of the guest (`next_start`, `golden`, `host`, `data`) are null in the JSON.
+- Fix: `paddock app stop NAME` stops every Seatbelt run of the app and says how many runs it stopped. If the paddock process of a run is gone, the stop removes the run folder and the sockets of the run.
+- Fix: A window that you minimize in the macOS guest goes to the Dock of your Mac and comes back from there. Before, the window went away for good and the app ran with no window.
+- Fix: A click on the Dock icon of an app session with no window that shows brings back a minimized window, or asks the app for a new window with the reopen event of macOS. `Open <App> again` of the Dock menu does the same.
+- Fix: A close of a session window from macOS closes the guest window with its close button, as the app expects.
+- Fix: The Homebrew formula signs the guest agent with the identifier `dev.paddock.guest`, and `paddock app run` signs the copy of the agent in the share when the install's agent lacks it. Before, the agent lost its Accessibility permission in the guest at each update.
+- Fix: The golden image build gives every row of the guest agent in the TCC database the requirement `identifier "dev.paddock.guest"`, not the hash of one build, so Accessibility, Screen Recording and Full Disk Access stay after each update of the agent. The setup fails loudly when the agent does not report Accessibility and Screen Recording after the patch.
+- Fix: When the guest agent has no Accessibility permission, the session says so once and names the repair command.
+- Fix: The guest proxy names the process of a connection by the open files of the processes, when the socket list of the guest gives no process. Before, every connection showed the process `unknown`.
+- Fix: Your rules for the app of a session decide a connection whose process the guest proxy cannot name. Before, mode `ask` denied such a connection as the guest system's, also when your rule allowed its host.
+- Fix: The green button of a mirrored window and Ctrl-Cmd-F put the session window in full screen on your Mac, with the guest window at the size of your screen. paddock takes a window out of the guest's own full screen at once: that was as wide as the guest display, so the window could not be used or restored. `paddock app status` says when it did.
+
 ## 0.2.4
 
 - Security: Code loaders (`DYLD_*`, `BASH_ENV`, `ENV`, `PROMPT_COMMAND`) and shell history (`HISTFILE`, `ZDOTDIR`) never pass, also in `inherit` mode. `[env] pass` cannot name a host socket. `paddock env add` refuses such a name with exit code 2 and the reason.
