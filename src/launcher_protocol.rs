@@ -30,6 +30,15 @@
 //!   with `backend`, `available`, `default`, `reason` and `issue`. A route
 //!   that is not available is refused by `paddock app run` and `paddock
 //!   app backend` with its reason. The shape is `app-routes.json`.
+//!   When `backend` is `seatbelt`, the status of `app status --json` and
+//!   the `status` of each profile of `app list --json` come from the
+//!   Seatbelt runs of the app (`paddock ps`): `state` is `running` (with
+//!   `pid`, `uptime_s`, `started` and `runs`) or `stopped`, and the facts
+//!   of the guest `next_start`, `golden`, `host` and `data` are null. The
+//!   shape is `app-status-seatbelt.json`. `paddock app stop NAME` ends
+//!   every Seatbelt run of the app, and the `session` lines of a Seatbelt
+//!   run have `"backend":"seatbelt"`: `running` at the start, `stopped`
+//!   or `error` at the end.
 //! - `events-v1`: `paddock events --follow --json` prints lines of the
 //!   schema `eventstream::schema` with `"v":1`, and the `stream` kind with
 //!   `started` and `lost`.

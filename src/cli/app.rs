@@ -112,7 +112,7 @@ pub(crate) enum AppCmd {
         inst: super::app_guest::Instance,
     },
     /// End a session in the macOS guest VM: the app quits, the state is
-    /// saved, the VM stops.
+    /// saved, the VM stops. An app under Seatbelt quits, every run of it.
     Stop {
         name: String,
         #[command(flatten)]
@@ -398,6 +398,17 @@ pub(crate) fn app_cmd(env: &HostEnv, cmd: AppCmd) -> Result<i32> {
         AppCmd::Stop { name, inst, wait } => {
             let wait = std::time::Duration::from_secs(wait);
             let shown = paddock::macvm::instance::label(&name, inst.n());
+            // The Seatbelt runs of the app (app/sbxstate.rs), then the guest.
+            let runs = paddock::app::sbxstate::runs_here(env, &name);
+            if inst.n() == paddock::macvm::instance::FIRST && !runs.is_empty() {
+                use paddock::app::sbxstate;
+                let s = sbxstate::stop(env, &name, &runs, wait, &sbxstate::System);
+                println!("{}", sbxstate::stopped_line(&shown, &s));
+                if paddock::macvm::host::stop(env, &name, inst.n(), wait)? {
+                    println!("{shown} stopped in the macOS guest");
+                }
+                return Ok(0);
+            }
             if paddock::macvm::host::stop(env, &name, inst.n(), wait)? {
                 println!("{shown} stopped");
                 Ok(0)
