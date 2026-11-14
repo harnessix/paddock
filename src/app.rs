@@ -211,7 +211,9 @@ use crate::spec::{Mount, MountKind, Network};
 #[path = "app/macroute.rs"]
 mod macroute;
 pub use macroute::{
-    app_label, default_route, guest_option, mac_route, MacRoute, RouteChoice, RouteFacts,
+    added_profile, app_cfg, app_label, facts_of, facts_on_this_mac, guest_option, mac_profile,
+    mac_route, routes, routes_on_this_mac, system_reader, version_in, MacRoute, RouteChoice,
+    RouteFacts, RouteInfo, Routes,
 };
 
 #[derive(Default)]

@@ -20,14 +20,34 @@ pub struct MacApp {
     /// (app/macroute.rs). An App Sandbox app runs in the macOS guest.
     #[serde(default)]
     pub app_sandbox: bool,
-    /// One line that the start prints when the app runs in the macOS
-    /// guest, for an app that does not work fully there.
-    pub guest_note: Option<String>,
+    /// `[[app.macos.unavailable]]`: routes that are known not to work for
+    /// this app. paddock refuses them with the reason and the issue. A
+    /// later paddock or profile lifts a lock by removing it, and
+    /// `app_versions` limits it to the app versions that have the bug.
+    #[serde(default)]
+    pub unavailable: Vec<Unavailable>,
     /// Host globs (`x.y` or `*.x.y`, port 443) that the firewall of the
     /// macOS guest route allows for this app with `by = "profile"`, so a
     /// plain login asks nothing. The user's own rules win over them.
     #[serde(default)]
     pub seed_hosts: Vec<String>,
+}
+
+/// A route that does not work for an app (`[[app.macos.unavailable]]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Unavailable {
+    /// `macvm` or `seatbelt`.
+    pub backend: String,
+    /// Why the route does not work, one line.
+    pub reason: String,
+    /// The link of the bug report.
+    pub issue: Option<String>,
+    /// The versions (`CFBundleShortVersionString`) with the bug, as a
+    /// comma list of conditions: `">=1.2025.300, <1.2026.200"`. Without it,
+    /// every version. A bundle whose version paddock cannot read counts
+    /// as one with the bug.
+    pub app_versions: Option<String>,
 }
 
 /// `[macos]` of a harness profile: the backend choice of a terminal run on

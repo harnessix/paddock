@@ -14,7 +14,7 @@ mod mac_app;
 mod paths;
 pub use closure::{harness_closure, runtime_closure};
 pub use locate::{path_hint, Found, FoundBy};
-pub use mac_app::{MacApp, ProfileMacos};
+pub use mac_app::{MacApp, ProfileMacos, Unavailable};
 use paths::{canonical, is_shim};
 pub use paths::{install_root, is_system_path, HOME_BIN_DIRS};
 

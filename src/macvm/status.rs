@@ -601,7 +601,11 @@ pub fn cmd(env: &HostEnv, name: &str, n: u32, json: bool) -> anyhow::Result<i32>
     let Some(inputs) = read(env, name, n) else {
         anyhow::bail!(text::bad_app_name(name));
     };
-    if !inputs.profile.dir.is_dir() && inputs.record.is_none() {
+    // An app that never ran in the guest still has routes: with --json it
+    // gets the status of a profile that never started (app-routes-v1).
+    let known =
+        json && crate::app::mac_profile(env, name, crate::app::app_cfg(env, name).as_ref()).is_ok();
+    if !inputs.profile.dir.is_dir() && inputs.record.is_none() && !known {
         println!("{}", text::status_no_profile(name));
         return Ok(1);
     }
@@ -609,6 +613,10 @@ pub fn cmd(env: &HostEnv, name: &str, n: u32, json: bool) -> anyhow::Result<i32>
     if json {
         let mut v = serde_json::to_value(&status)?;
         super::grants_cli::extend_status(&mut v, &inputs.profile, inputs.record.as_ref());
+        let routes = serde_json::to_value(crate::app::routes_on_this_mac(env, name))?;
+        for k in ["backend", "backend_saved", "routes"] {
+            v[k] = routes[k].clone();
+        }
         println!("{}", serde_json::to_string_pretty(&v)?);
     } else {
         print!("{}", render(&status));

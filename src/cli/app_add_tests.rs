@@ -87,7 +87,57 @@ fn host(free: u64) -> Host {
         host_gib: Some(16),
         taken: vec!["notebook".into()],
         existing: None,
+        // The guest route, as before Seatbelt took the apps without App
+        // Sandbox: `seatbelt_host` is the other case.
+        sandbox: paddock::backend::seatbelt::AppSandbox {
+            on: true,
+            from: paddock::backend::seatbelt::SandboxSource::Bundle("/Applications/X.app".into()),
+        },
     }
+}
+
+/// A bundle without App Sandbox.
+fn seatbelt_host(free: u64) -> Host {
+    let mut h = host(free);
+    h.sandbox.on = false;
+    h
+}
+
+/// An app without App Sandbox runs under Seatbelt: no golden and no
+/// space for a guest, and the routes say so.
+#[test]
+fn a_seatbelt_app_needs_no_golden() {
+    let t = tempfile::tempdir().unwrap();
+    let layout = Layout::at(t.path().join("macvm"));
+    let app = bundle(t.path(), "Notebook", false);
+    let p = precheck(&layout, &args(&app), &seatbelt_host(GIB));
+    assert!(p.ok, "{:?}", p.refusals);
+    assert_eq!(p.golden, "missing");
+    let j: serde_json::Value = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+    assert_eq!(j["backend"], "seatbelt");
+    assert_eq!(j["backend_saved"], false);
+    assert_eq!(j["routes"][0]["backend"], "seatbelt");
+    assert_eq!(j["routes"][0]["available"], true);
+    assert_eq!(j["routes"][0]["default"], true);
+    assert_eq!(j["routes"][1]["backend"], "macvm");
+    assert_eq!(j["routes"][1]["available"], true);
+    assert_eq!(j["routes"][1]["default"], false);
+    assert_eq!(j["space"]["need"], 0);
+    assert_eq!(j["space"]["ok"], true);
+    // The App Store refusal stays: it is about the bundle.
+    let store = bundle(t.path(), "Sample Store", true);
+    let p = precheck(&layout, &args(&store), &seatbelt_host(GIB));
+    assert_eq!(codes(&p), ["app_store"]);
+    // An App Sandbox app keeps the guest and its refusals.
+    let p = precheck(&layout, &args(&app), &host(GIB));
+    assert_eq!(codes(&p), ["no_golden", "low_space"]);
+    let j: serde_json::Value = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+    assert_eq!(j["backend"], "macvm");
+    assert_eq!(j["routes"][0]["available"], false);
+    assert!(j["routes"][0]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("App Sandbox"));
 }
 
 fn codes(p: &Precheck) -> Vec<&'static str> {

@@ -54,6 +54,18 @@ pub struct AppSandbox {
     pub from: SandboxSource,
 }
 
+impl Default for AppSandbox {
+    /// Nothing known: no App Sandbox, from the profile.
+    fn default() -> Self {
+        AppSandbox {
+            on: false,
+            from: SandboxSource::Profile {
+                reason: "not read".into(),
+            },
+        }
+    }
+}
+
 /// Where the App Sandbox answer comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SandboxSource {
@@ -602,7 +614,9 @@ pub fn run_app(env: &HostEnv, o: &crate::app::AppOptions) -> Result<i32> {
     use crate::spec::GuiMode;
     use std::process::Command;
 
-    let mut profile = crate::app::app_profile(env, &o.name)?;
+    let user = Manifest::load(env, &env.home.join(".paddock-no-project"))?.merged;
+    // A built-in or user profile, else the profile of `paddock app add`.
+    let mut profile = crate::app::mac_profile(env, &o.name, user.apps.get(&o.name))?;
     let app = profile.app.clone().unwrap_or_default();
     if app.flatpak.is_some() {
         bail!("{} is a flatpak app: flatpak is Linux only", o.name);
@@ -613,7 +627,6 @@ pub fn run_app(env: &HostEnv, o: &crate::app::AppOptions) -> Result<i32> {
             o.name
         )
     })?;
-    let user = Manifest::load(env, &env.home.join(".paddock-no-project"))?.merged;
     refuse_linux_only(&o.name, o.backend.as_deref(), user.apps.get(&o.name))?;
 
     // The bundle decides, never the profile alone: the same bundle as the

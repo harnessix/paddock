@@ -59,48 +59,15 @@ pub(super) fn list(env: &HostEnv, json: bool) -> Result<i32> {
 /// is installed on this Mac. Each has the status of `paddock app status
 /// --json` (state, sizes, next start) for the default home.
 ///
-/// `route` is the route of a start without `--backend`: `seatbelt` or
-/// `macvm` (the guest), and `route_why` says why in one line. An app
-/// without App Sandbox runs under Seatbelt (app/macroute.rs).
+/// `backend`, `backend_saved` and `routes` are the routes of the app
+/// (app/macroute.rs): the route of the next start, whether the user chose
+/// it, and both routes with `available`, `default`, `reason` and `issue`.
 fn profiles_json(env: &HostEnv) -> serde_json::Value {
-    #[cfg(target_os = "macos")]
-    let read = paddock::backend::seatbelt::entitlements;
-    #[cfg(not(target_os = "macos"))]
-    let read =
-        |_: &std::path::Path| -> Result<String> { anyhow::bail!("codesign runs only on macOS") };
     profiles_json_at(
         env,
         std::path::Path::new(paddock::macvm::host_app::SYSTEM_ROOT),
-        &read,
+        &app::system_reader,
     )
-}
-
-/// The route of an app without `--backend`, and why.
-fn route_of(
-    name: &str,
-    profile: Option<&paddock::profile::Profile>,
-    bundle: Option<&std::path::Path>,
-    read: &dyn Fn(&std::path::Path) -> Result<String>,
-) -> (&'static str, String) {
-    let mac = profile
-        .and_then(|p| p.app.as_ref())
-        .and_then(|a| a.macos.as_ref());
-    let label = profile
-        .map(app::app_label)
-        .unwrap_or_else(|| name.to_string());
-    let facts = app::RouteFacts {
-        profile: mac.is_some(),
-        sandbox: paddock::backend::seatbelt::app_sandbox_of(
-            bundle
-                .map(std::path::Path::to_path_buf)
-                .ok_or_else(|| anyhow::anyhow!("{name} is not installed")),
-            mac.is_some_and(|m| m.app_sandbox),
-            read,
-        ),
-        guest_option: None,
-    };
-    let (route, why) = app::default_route(&label, &facts);
-    (route.backend(), why)
 }
 
 fn profiles_json_at(
@@ -167,8 +134,14 @@ fn profiles_json_at(
                 })
                 .flatten();
             let b = bundles.get(&name);
-            let profile = factory.as_ref().and_then(|f| f.profile(&name));
-            let (route, route_why) = route_of(&name, profile, b.map(|b| b.path.as_path()), read);
+            let cfg = cfg_of(&name);
+            let profile = app::mac_profile(env, &name, cfg.as_ref()).ok();
+            let label = profile
+                .as_ref()
+                .map(app::app_label)
+                .unwrap_or_else(|| name.clone());
+            let facts = app::facts_of(app_root, env, &name, profile.as_ref(), cfg.as_ref(), read);
+            let routes = app::routes(&label, &facts);
             let launcher = b.is_some_and(|b| {
                 paddock::launchers::macapp::launcher_path(env, &b.display_name).exists()
             });
@@ -183,8 +156,9 @@ fn profiles_json_at(
                 "icon": b.and_then(|b| b.icon.as_ref()),
                 "launcher": launcher,
                 "blocked": blocked.get(&name),
-                "route": route,
-                "route_why": route_why,
+                "backend": routes.backend,
+                "backend_saved": routes.backend_saved,
+                "routes": routes.routes,
                 "status": status,
             })
         })
@@ -285,12 +259,20 @@ mod tests {
         assert_eq!(old["status"], serde_json::Value::Null);
         assert_eq!(old["bundle"], serde_json::Value::Null);
         assert_eq!(notes["blocked"], serde_json::Value::Null);
-        // An added app has no app profile: only the guest runs it.
-        assert_eq!(notes["route"], "macvm");
-        assert!(notes["route_why"]
-            .as_str()
-            .unwrap()
-            .contains("no app profile"));
+        // An added app runs under Seatbelt too. Its bundle has no binary
+        // here, so the profile flag answers: no App Sandbox.
+        assert_eq!(notes["backend"], "seatbelt");
+        assert_eq!(notes["backend_saved"], false);
+        let routes = notes["routes"].as_array().unwrap();
+        assert_eq!(routes.len(), 2);
+        assert_eq!(routes[0]["backend"], "seatbelt");
+        assert_eq!(routes[0]["available"], true);
+        assert_eq!(routes[0]["default"], true);
+        assert_eq!(routes[0]["reason"], serde_json::Value::Null);
+        assert_eq!(routes[1]["backend"], "macvm");
+        assert_eq!(routes[1]["available"], true);
+        assert_eq!(routes[1]["default"], false);
+        assert_eq!(routes[1]["issue"], serde_json::Value::Null);
         // The bundle goes: the app stays listed, blocked with the line.
         std::fs::remove_dir_all(p.join("Notes.app")).unwrap();
         let v = super::profiles_json_at(&env, t.path(), &no_codesign);
@@ -307,10 +289,10 @@ mod tests {
         );
     }
 
-    /// `route` follows the entitlements of the installed bundle: Seatbelt
-    /// without App Sandbox, the guest with it.
+    /// The routes follow the entitlements of the installed bundle, the
+    /// lock of the ChatGPT profile and the choice of the user.
     #[test]
-    fn the_route_follows_the_bundle() {
+    fn the_routes_follow_the_bundle_the_lock_and_the_choice() {
         let t = tempfile::tempdir().unwrap();
         let p = t.path();
         let env = paddock::env::HostEnv::from_parts(
@@ -340,7 +322,17 @@ mod tests {
         .unwrap();
         // The fake binary holds the entitlements that the fake codesign reads.
         let codesign = |exe: &Path| -> Result<String> { Ok(std::fs::read_to_string(exe)?) };
-        let route = |flag: &str| {
+        let chatgpt = |read: &dyn Fn(&Path) -> Result<String>| {
+            let v = super::profiles_json_at(&env, p, read);
+            v["profiles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["name"] == "chatgpt-desktop")
+                .expect("the installed ChatGPT")
+                .clone()
+        };
+        let entitled = |flag: &str| {
             std::fs::write(
                 app.join("MacOS/ChatGPT"),
                 format!(
@@ -348,35 +340,72 @@ mod tests {
                 ),
             )
             .unwrap();
-            let v = super::profiles_json_at(&env, p, &codesign);
-            let c = v["profiles"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|x| x["name"] == "chatgpt-desktop")
-                .expect("the installed ChatGPT")
-                .clone();
-            (
-                c["route"].as_str().unwrap().to_string(),
-                c["route_why"].as_str().unwrap().to_string(),
-            )
         };
-        let (r, why) = route("<false/>");
-        assert_eq!(r, "seatbelt", "{why}");
-        assert!(why.contains("does not use Apple's App Sandbox"), "{why}");
-        let (r, why) = route("<true/>");
-        assert_eq!(r, "macvm", "{why}");
-        assert!(why.contains("uses Apple's App Sandbox"), "{why}");
-        // No codesign: the profile flag of chatgpt-desktop answers.
-        let v = super::profiles_json_at(&env, p, &no_codesign);
-        let c = v["profiles"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|x| x["name"] == "chatgpt-desktop")
-            .unwrap()
-            .clone();
-        assert_eq!(c["route"], "macvm");
-        assert!(c["route_why"].as_str().unwrap().contains("its profile"));
+
+        // This build: no App Sandbox. Seatbelt is the default, and the
+        // guest is locked with the DeviceCheck reason and the issue.
+        entitled("<false/>");
+        let c = chatgpt(&codesign);
+        assert_eq!(c["backend"], "seatbelt", "{c}");
+        assert_eq!(c["backend_saved"], false);
+        let r = c["routes"].as_array().unwrap();
+        assert_eq!(r[0]["backend"], "seatbelt");
+        assert_eq!(r[0]["available"], true);
+        assert_eq!(r[0]["default"], true);
+        assert_eq!(r[1]["backend"], "macvm");
+        assert_eq!(r[1]["available"], false);
+        assert_eq!(r[1]["default"], false);
+        assert!(r[1]["reason"].as_str().unwrap().contains("DeviceCheck"));
+        assert!(r[1]["issue"].as_str().unwrap().starts_with("https://"));
+
+        // A build with App Sandbox: Seatbelt cannot run it and the guest is
+        // locked, so no route is available.
+        entitled("<true/>");
+        let c = chatgpt(&codesign);
+        let r = c["routes"].as_array().unwrap();
+        assert_eq!(r[0]["available"], false);
+        assert!(r[0]["reason"].as_str().unwrap().contains("App Sandbox"));
+        assert_eq!(r[1]["available"], false);
+        assert_eq!(c["backend"], "macvm");
+        // No codesign: the profile flag of chatgpt-desktop answers the same.
+        assert_eq!(chatgpt(&no_codesign)["routes"], c["routes"]);
+
+        // The choice of the user, when its route is available.
+        entitled("<false/>");
+        std::fs::create_dir_all(p.join("config/paddock")).unwrap();
+        let cfg = p.join("config/paddock/config.toml");
+        std::fs::write(&cfg, "[apps.chatgpt-desktop]\nbackend = \"seatbelt\"\n").unwrap();
+        let c = chatgpt(&codesign);
+        assert_eq!(c["backend"], "seatbelt");
+        assert_eq!(c["backend_saved"], true);
+        // A saved route that is locked does not count.
+        std::fs::write(&cfg, "[apps.chatgpt-desktop]\nbackend = \"macvm\"\n").unwrap();
+        let c = chatgpt(&codesign);
+        assert_eq!(c["backend"], "seatbelt");
+        assert_eq!(c["backend_saved"], false);
+    }
+
+    /// The output has the shape of the fixture of the launcher.
+    #[test]
+    fn the_routes_have_the_shape_of_the_fixture() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/launcher/json/app-routes.json"
+        ))
+        .unwrap();
+        let r = paddock::app::routes(
+            "Notes",
+            &paddock::app::RouteFacts {
+                profile: true,
+                ..Default::default()
+            },
+        );
+        let got = serde_json::to_value(&r).unwrap();
+        let keys = |v: &serde_json::Value| {
+            let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+            k.sort();
+            k
+        };
+        assert_eq!(keys(&fixture), keys(&got));
+        assert_eq!(keys(&fixture["routes"][0]), keys(&got["routes"][0]));
     }
 }
