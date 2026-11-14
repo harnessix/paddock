@@ -18,13 +18,23 @@ args = ["--ozone-platform=wayland", "--no-sandbox", "--password-store=gnome-libs
 # on macOS, bubblewrap on Linux. Neither nests inside paddock's sandbox
 # ("sandbox_apply: Operation not permitted"), so no command runs, not even
 # pwd. paddock is the boundary: Codex runs commands without its own sandbox.
-# The value goes into the sandbox copy of config.toml only.
+# Without a sandbox, Codex still asks before a command when the approval
+# policy is "untrusted": every command that is not known to be safe (pwd and
+# ls are) waits for an approval, by the user or by Codex's auto review
+# (codex-rs/core/src/exec_policy.rs). With "on-request" it would ask nothing.
+# The values go into the sandbox copy of config.toml only.
 # https://developers.openai.com/codex/config-reference
 [[state.settings]]
 file = ".codex/config.toml"
 format = "toml"
 path = ["sandbox_mode"]
 value = "danger-full-access"
+
+[[state.settings]]
+file = ".codex/config.toml"
+format = "toml"
+path = ["approval_policy"]
+value = "untrusted"
 
 [app]
 display_name = "ChatGPT"
