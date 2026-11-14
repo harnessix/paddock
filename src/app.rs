@@ -208,6 +208,8 @@ use crate::spec::GuiMode;
 use crate::spec::{Mount, MountKind, Network};
 
 /// Which route an app takes on macOS: the guest VM or Seatbelt.
+#[path = "app/chat.rs"]
+mod chat;
 #[path = "app/macroute.rs"]
 mod macroute;
 pub use macroute::{
@@ -256,24 +258,9 @@ pub fn roots(env: &HostEnv, name: &str, cli: &[PathBuf]) -> Result<Vec<PathBuf>>
             .map(|a| a.roots.iter().map(|r| env.expand(r, &env.home)).collect())
             .unwrap_or_default()
     };
-    let raw = if raw.is_empty() {
-        let optional = app_profile(env, name)
-            .ok()
-            .and_then(|p| p.app)
-            .is_some_and(|a| a.folders_optional);
-        if !optional {
-            bail!(
-                "no workspace folders for {name}. Name them: paddock app run {name} ~/src/project, \
-                 or save them: paddock app install {name} ~/src/project"
-            );
-        }
-        // A chat app with no folder: an empty private folder of its own.
-        let dir = env.paddock_data().join("app-folders").join(name);
-        crate::privfs::dir(&dir).with_context(|| format!("cannot make {}", dir.display()))?;
-        vec![dir]
-    } else {
-        raw
-    };
+    if raw.is_empty() {
+        return chat::folder(env, name).map(|dir| vec![dir]);
+    }
     // The roots are resolved again at each start. A symlink on the way inside
     // a folder a sandbox can write (another root, a sandbox home) is refused:
     // a sandbox could have planted it to point the root somewhere else.
@@ -757,13 +744,6 @@ pub use notes::{desktop_notice, start_error_note, worktree_action, worktree_note
 mod links;
 pub use links::{claim_links, inbound_serve, link_desktop_file, open, release_links, valid_link};
 
-/// Login callbacks to http://127.0.0.1:PORT. The app listens in the
-/// sandbox's own network namespace, which the host browser cannot reach. When
-/// `[apps.NAME] login_ports = true`, the helper in the sandbox reports the
-/// ports that the app listens on, and paddock on the host listens on the same
-/// ports on 127.0.0.1 only, and passes each connection through a Unix socket
-/// to the helper, which connects to the port inside. A port is open on the
-/// host only while the app listens on it.
 #[path = "app/ports.rs"]
 pub mod ports;
 
