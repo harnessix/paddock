@@ -13,6 +13,7 @@ fn sandboxed_app() -> RouteFacts {
             ),
         },
         guest_option: None,
+        ..Default::default()
     }
 }
 
@@ -133,6 +134,7 @@ fn route_from_bundle() {
         profile: true,
         sandbox: app_sandbox_of(bundle, flag, fake_codesign),
         guest_option: None,
+        ..Default::default()
     };
 
     // No App Sandbox in the bundle: Seatbelt, even when the profile flag
@@ -224,7 +226,7 @@ fn route_from_bundle() {
     f.profile = false;
     let c = mac_route(None, "Notes", Some(State::Sealed), &f).unwrap();
     assert_eq!(c.route, MacRoute::Guest);
-    assert!(c.why.unwrap().contains("no app profile"));
+    assert!(c.why.unwrap().contains("no app bundle of it"));
     let mut f = facts(Ok(plain.clone()), false);
     for (g, opt) in [
         (
@@ -264,12 +266,206 @@ fn route_from_bundle() {
     assert_eq!(MacRoute::Guest.backend(), "macvm");
     assert_eq!(MacRoute::Seatbelt.backend(), "seatbelt");
 
-    // The ChatGPT profile: App Sandbox only as the fallback, and the
-    // DeviceCheck note of the guest.
+    // The ChatGPT profile: App Sandbox only as the fallback, and the lock
+    // of the guest with the DeviceCheck reason.
     let p = crate::profile::builtin("chatgpt-desktop").unwrap();
     let mac = p.app.unwrap().macos.unwrap();
     assert!(mac.app_sandbox);
-    let note = mac.guest_note.unwrap();
-    assert!(note.contains("DeviceCheck"), "{note}");
-    assert!(!note.contains('\n'));
+    assert_eq!(mac.unavailable.len(), 1);
+    let lock = &mac.unavailable[0];
+    assert_eq!(lock.backend, "macvm");
+    assert!(lock.reason.contains("DeviceCheck"), "{}", lock.reason);
+    assert_eq!(
+        lock.issue.as_deref(),
+        Some("https://github.com/openai/codex/issues/56551")
+    );
+    assert_eq!(lock.app_versions, None);
+}
+
+/// The lock of the guest, as in the ChatGPT profile.
+fn guest_lock(versions: Option<&str>) -> crate::profile::Unavailable {
+    crate::profile::Unavailable {
+        backend: "macvm".into(),
+        reason: "ChatGPT waits only 1 second for an Apple DeviceCheck token".into(),
+        issue: Some("https://github.com/openai/codex/issues/56551".into()),
+        app_versions: versions.map(str::to_string),
+    }
+}
+
+/// A Seatbelt app without App Sandbox, read from its bundle.
+fn plain_app() -> RouteFacts {
+    RouteFacts {
+        profile: true,
+        sandbox: crate::backend::seatbelt::AppSandbox {
+            on: false,
+            from: crate::backend::seatbelt::SandboxSource::Bundle(
+                "/Applications/ChatGPT.app".into(),
+            ),
+        },
+        ..Default::default()
+    }
+}
+
+/// A locked route is refused with its reason and issue, also when asked
+/// for, and never becomes the default.
+#[test]
+fn routes_refuse_a_locked_route() {
+    use crate::macvm::golden::State;
+    let mut f = plain_app();
+    f.locks = vec![guest_lock(None)];
+    let r = routes("ChatGPT", &f);
+    assert_eq!(r.backend, "seatbelt");
+    assert!(!r.backend_saved);
+    assert_eq!(r.routes.len(), 2);
+    let guest = &r.routes[1];
+    assert_eq!(guest.backend, "macvm");
+    assert!(!guest.available && !guest.default);
+    assert!(guest.reason.as_deref().unwrap().contains("DeviceCheck"));
+    assert!(guest.issue.as_deref().unwrap().contains("56551"));
+    assert!(r.routes[0].available && r.routes[0].default);
+    assert_eq!(r.routes[0].reason, None);
+
+    let e = mac_route(Some("macvm"), "ChatGPT", Some(State::Sealed), &f)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.starts_with("ChatGPT cannot run on the macvm route: ChatGPT waits"),
+        "{e}"
+    );
+    assert!(
+        e.contains("(https://github.com/openai/codex/issues/56551)"),
+        "{e}"
+    );
+    assert!(e.contains("It runs with --backend seatbelt"), "{e}");
+    // The start line does not offer the locked route.
+    let c = mac_route(None, "ChatGPT", None, &f).unwrap();
+    assert_eq!(c.route, MacRoute::Seatbelt);
+    assert!(!c.why.unwrap().contains("--backend macvm"));
+    // A guest option needs the guest: refused too.
+    f.guest_option = Some("--instance");
+    assert!(mac_route(None, "ChatGPT", Some(State::Sealed), &f).is_err());
+
+    // An App Sandbox app whose guest is locked: no route at all.
+    let mut f = sandboxed_app();
+    f.locks = vec![guest_lock(None)];
+    let r = routes("ChatGPT", &f);
+    assert!(r.routes.iter().all(|i| !i.available));
+    assert!(r.routes[0]
+        .reason
+        .as_deref()
+        .unwrap()
+        .contains("App Sandbox"));
+    let e = mac_route(None, "ChatGPT", Some(State::Sealed), &f)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("DeviceCheck"), "{e}");
+    assert!(!e.contains("It runs with"), "{e}");
+    // --backend seatbelt goes on to the Seatbelt route, which refuses an
+    // App Sandbox app with this line after it read the signature again.
+    let c = mac_route(Some("seatbelt"), "ChatGPT", None, &f).unwrap();
+    assert_eq!(c.route, MacRoute::Seatbelt);
+    let e = crate::backend::seatbelt::app_sandbox_message("chatgpt-desktop");
+    assert!(e.contains("forbidden-sandbox-reinit"), "{e}");
+    assert!(e.contains("--backend macvm"), "{e}");
+
+    // A lock of Seatbelt makes the guest the default of a plain app.
+    let mut f = plain_app();
+    f.locks = vec![crate::profile::Unavailable {
+        backend: "seatbelt".into(),
+        reason: "the app needs its own sandbox".into(),
+        ..Default::default()
+    }];
+    let r = routes("Notes", &f);
+    assert_eq!(r.backend, "macvm");
+    assert!(r.routes[1].default && !r.routes[0].default);
+    let c = mac_route(None, "Notes", Some(State::Sealed), &f).unwrap();
+    assert_eq!(c.route, MacRoute::Guest);
+    let why = c.why.unwrap();
+    assert!(
+        why.contains("the seatbelt route does not work: the app needs its own sandbox"),
+        "{why}"
+    );
+}
+
+/// A lock with `app_versions` holds only for those versions, and for a
+/// bundle whose version paddock cannot read.
+#[test]
+fn routes_lock_only_the_listed_versions() {
+    let mut f = plain_app();
+    f.locks = vec![guest_lock(Some("<1.2026.200"))];
+    let guest = |f: &RouteFacts| routes("ChatGPT", f).routes[1].available;
+    f.version = Some("1.2026.120".into());
+    assert!(!guest(&f));
+    f.version = Some("1.2026.200".into());
+    assert!(guest(&f));
+    f.version = Some("1.2027.1".into());
+    assert!(guest(&f));
+    f.version = None;
+    assert!(!guest(&f));
+
+    assert!(version_in(">=1.2, <2", "1.10"));
+    assert!(!version_in(">=1.2, <2", "1.1"));
+    assert!(!version_in(">=1.2, <2", "2.0"));
+    assert!(version_in("<=2", "2.0.0"));
+    assert!(version_in("=1.5", "1.5.0"));
+    assert!(version_in("1.5", "1.5"));
+    assert!(!version_in(">1.5", "1.5"));
+    assert!(version_in("<1.10", "1.9"));
+    // A condition without a version keeps the lock.
+    assert!(version_in("<", "9"));
+}
+
+/// The saved choice of the user wins over the default, while its route is
+/// available; `--backend` wins over the choice for one start.
+#[test]
+fn routes_follow_the_saved_choice() {
+    use crate::macvm::golden::State;
+    let mut f = plain_app();
+    f.saved = Some("macvm".into());
+    let r = routes("Notes", &f);
+    assert_eq!(r.backend, "macvm");
+    assert!(r.backend_saved);
+    // The default stays the route of the bundle.
+    assert!(r.routes[0].default);
+    let c = mac_route(None, "Notes", Some(State::Sealed), &f).unwrap();
+    assert_eq!(c.route, MacRoute::Guest);
+    assert!(c.why.unwrap().contains("because you chose it"));
+    // The saved guest still needs the golden.
+    assert!(mac_route(None, "Notes", None, &f).is_err());
+    let c = mac_route(Some("seatbelt"), "Notes", None, &f).unwrap();
+    assert_eq!(c.route, MacRoute::Seatbelt);
+
+    // A saved route that is locked or cannot run does not count, and the
+    // start line says so.
+    f.locks = vec![guest_lock(None)];
+    let r = routes("Notes", &f);
+    assert_eq!(r.backend, "seatbelt");
+    assert!(!r.backend_saved);
+    let why = mac_route(None, "Notes", None, &f).unwrap().why.unwrap();
+    assert!(why.contains("Your choice macvm"), "{why}");
+    let mut f = sandboxed_app();
+    f.saved = Some("seatbelt".into());
+    assert_eq!(routes("Notes", &f).backend, "macvm");
+    // A word that is no route counts as no choice.
+    let mut f = plain_app();
+    f.saved = Some("bwrap".into());
+    assert!(!routes("Notes", &f).backend_saved);
+}
+
+/// An added bundle gets an app profile of its own, so that it runs
+/// under Seatbelt.
+#[test]
+fn an_added_bundle_gets_a_profile() {
+    let p = added_profile("notes", "Sample Notes", "/Applications/Sample Notes.app").unwrap();
+    assert_eq!(p.name, "notes");
+    assert_eq!(app_label(&p), "Sample Notes");
+    let mac = p.app.unwrap().macos.unwrap();
+    assert_eq!(
+        mac.bundles,
+        vec!["/Applications/Sample Notes.app".to_string()]
+    );
+    assert!(!mac.app_sandbox && mac.unavailable.is_empty());
+    // Quotes in a name stay data.
+    let q = added_profile("q", "A \"quoted\" app", "/Applications/Q.app").unwrap();
+    assert_eq!(app_label(&q), "A \"quoted\" app");
 }

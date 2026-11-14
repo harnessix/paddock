@@ -1,0 +1,20 @@
+{
+  "backend": "seatbelt",
+  "backend_saved": false,
+  "routes": [
+    {
+      "backend": "seatbelt",
+      "available": true,
+      "default": true,
+      "reason": null,
+      "issue": null
+    },
+    {
+      "backend": "macvm",
+      "available": false,
+      "default": false,
+      "reason": "ChatGPT waits only 1 second for an Apple DeviceCheck token, and a macOS VM needs about 1.5 seconds, so no message can be sent",
+      "issue": "https://github.com/openai/codex/issues/56551"
+    }
+  ]
+}

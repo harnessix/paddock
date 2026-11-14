@@ -17,6 +17,18 @@ pub struct AppSandbox {
     pub from: SandboxSource,
 }
 
+impl Default for AppSandbox {
+    /// Nothing known: no App Sandbox, from the profile.
+    fn default() -> Self {
+        AppSandbox {
+            on: false,
+            from: SandboxSource::Profile {
+                reason: "not read".into(),
+            },
+        }
+    }
+}
+
 /// Where the App Sandbox answer comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SandboxSource {

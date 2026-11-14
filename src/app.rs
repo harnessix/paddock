@@ -212,9 +212,7 @@ use crate::spec::{Mount, MountKind, Network};
 mod chat;
 #[path = "app/macroute.rs"]
 mod macroute;
-pub use macroute::{
-    app_label, default_route, guest_option, mac_route, MacRoute, RouteChoice, RouteFacts,
-};
+pub use macroute::*;
 
 #[derive(Default)]
 pub struct AppOptions {

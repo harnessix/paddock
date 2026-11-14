@@ -1,5 +1,7 @@
 #[path = "app_add.rs"]
 mod app_add;
+#[path = "app_backend.rs"]
+mod app_backend;
 #[path = "app_list.rs"]
 mod app_list;
 use anyhow::{bail, Result};
@@ -85,6 +87,18 @@ pub(crate) enum AppCmd {
     /// Remove an app profile of the macOS guest: its copy, its saved state
     /// and its launcher; the data disk goes to the trash unless --delete-data.
     Remove(app_add::RemoveArgs),
+    /// macOS: the route of an app, Seatbelt or paddock's macOS guest.
+    /// Without a route: show the routes. seatbelt or macvm saves your
+    /// choice ([apps.NAME] backend); auto removes it, so paddock picks the
+    /// route from the app bundle. A route that does not work for the app
+    /// is refused with the reason.
+    Backend {
+        name: String,
+        /// seatbelt, macvm or auto.
+        route: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// List the app profiles, whether each is installed, and its folders.
     List {
         #[arg(long)]
@@ -440,6 +454,9 @@ pub(crate) fn app_cmd(env: &HostEnv, cmd: AppCmd) -> Result<i32> {
             paddock::macvm::logs::cmd(env, &name, which, follow)
         }
         AppCmd::List { json } => app_list::list(env, json),
+        AppCmd::Backend { name, route, json } => {
+            app_backend::cmd(env, &name, route.as_deref(), json)
+        }
         AppCmd::Add(a) => app_add::add(env, a),
         AppCmd::Remove(a) => app_add::remove(env, a),
     }

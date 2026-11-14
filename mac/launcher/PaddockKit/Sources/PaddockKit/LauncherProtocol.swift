@@ -29,6 +29,7 @@ public enum LauncherProtocol {
     /// does without on an older paddock: the data of the motions and the
     /// file screens.
     public static let optional: [String] = [
+        "app-routes-v1",
         "backup-files-v1",
         "board-loft-v1",
         "device-call-v1",
