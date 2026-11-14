@@ -1,0 +1,69 @@
+{
+  "v": 1,
+  "ok": true,
+  "applies": "next_start",
+  "removed": [
+    "rule-aaaaaa"
+  ],
+  "list": [
+    {
+      "id": "rule-bbbbbb",
+      "app": "com.example.notes",
+      "team": "EXAMPLE123",
+      "host": "*.cdn.example.com",
+      "port": "*",
+      "verdict": "allow",
+      "answer": "allow",
+      "scope": "always",
+      "lifetime": "always",
+      "made": "2026-11-14T08:00:00Z",
+      "by": "approver",
+      "source": "approver",
+      "count": 7,
+      "last_used": "2025-11-14T08:02:10Z"
+    },
+    {
+      "id": "session-cccccc",
+      "app": "*",
+      "host": "10.0.0.5",
+      "port": 8443,
+      "verdict": "allow",
+      "answer": "allow",
+      "scope": "session",
+      "lifetime": "minutes",
+      "made": "2026-11-14T08:00:00Z",
+      "expires": "2100-01-01T00:00:00Z",
+      "by": "user",
+      "source": "you",
+      "count": 0
+    },
+    {
+      "id": "seed-e26614",
+      "app": "*",
+      "host": "login.example.com",
+      "port": 443,
+      "verdict": "allow",
+      "answer": "allow",
+      "scope": "always",
+      "lifetime": "always",
+      "made": "NOW",
+      "by": "profile",
+      "source": "seed",
+      "count": 0
+    },
+    {
+      "id": "seed-b5c4af",
+      "app": "*",
+      "host": "*.cdn.example.com",
+      "port": 443,
+      "verdict": "allow",
+      "answer": "allow",
+      "scope": "always",
+      "lifetime": "always",
+      "made": "NOW",
+      "by": "profile",
+      "source": "seed",
+      "count": 0
+    }
+  ]
+}

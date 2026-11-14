@@ -1,0 +1,36 @@
+{
+  "v": 2,
+  "subject": {
+    "kind": "app",
+    "name": "sample-notes",
+    "id": "app:sample-notes"
+  },
+  "host": "login.example.com",
+  "port": 443,
+  "process": null,
+  "mode": "ask",
+  "mode_source": "default",
+  "decision": "allow",
+  "step": "rule",
+  "rule": "seed-e26614",
+  "steps": [
+    {
+      "step": "guard",
+      "result": "pass",
+      "detail": "the proxy applies the fixed guards when it connects: the host itself, host loopback, the LAN"
+    },
+    {
+      "step": "mode",
+      "result": "pass",
+      "detail": "ask"
+    },
+    {
+      "step": "rule",
+      "result": "allow",
+      "rule": "seed-e26614",
+      "source": "seed",
+      "origin": "profile sample-notes seed_hosts",
+      "lifetime": "always"
+    }
+  ]
+}

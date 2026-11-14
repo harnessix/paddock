@@ -1,0 +1,80 @@
+# guard
+app:sample-notes  10.0.0.5:443  process unknown (no --process)  mode allowlist (default)
+  guard    deny   an IP address, not a host name
+decision: deny (guard:ip-literal)
+
+# mode
+app:sample-notes  api.example.com:443  process unknown (no --process)  mode none (default)
+  guard    pass   the proxy applies the fixed guards when it connects: the host itself, host loopback, the LAN
+  mode     deny   none
+decision: deny (mode)
+
+# list-miss
+app:sample-notes  other.example.com:443  process com.example.notes  mode allowlist (default)
+  guard    pass   a host name. The proxy also refuses plain HTTP and an SNI that differs from the host
+  mode     pass   allowlist
+  list     deny   not on the list
+decision: deny (mode:not-listed)
+
+# list-port
+app:sample-notes  api.example.com:8443  process unknown (no --process)  mode api (default)
+  guard    pass   a host name. The proxy also refuses plain HTTP and an SNI that differs from the host
+  mode     pass   api
+  list     deny   port 8443 is not allowed
+decision: deny (mode:not-listed)
+
+# list-hit-rule
+app:sample-notes  api.example.com:443  process unknown (no --process)  mode allowlist (default)
+  guard    pass   a host name. The proxy also refuses plain HTTP and an SNI that differs from the host
+  mode     pass   allowlist
+  list     pass   seed-4b5977 (profile, always), from profile sample-notes [network] endpoints
+  rule     allow  rule-dddddd (you, always)
+decision: allow (rule-dddddd)
+
+# list-hit-default
+app:sample-notes  api.example.com:443  process com.example.notes  mode api (default)
+  guard    pass   a host name. The proxy also refuses plain HTTP and an SNI that differs from the host
+  mode     pass   api
+  list     pass   seed-4b5977 (profile, always), from profile sample-notes [network] endpoints
+  rule     pass   no rule matches
+  default  allow  api
+decision: allow (listed)
+
+# rule-deny
+app:sample-notes  telemetry.example.com:443  process com.example.notes  mode ask (default)
+  guard    pass   the proxy applies the fixed guards when it connects: the host itself, host loopback, the LAN
+  mode     pass   ask
+  rule     deny   rule-aaaaaa (you, always)
+decision: deny (rule-aaaaaa)
+
+# rule-allow-process
+app:sample-notes  a.cdn.example.com:80  process com.example.notes  mode egress (default)
+  guard    pass   the proxy applies the fixed guards when it connects: the host itself, host loopback, the LAN
+  mode     pass   egress
+  rule     allow  rule-bbbbbb (you, always)
+decision: allow (rule-bbbbbb)
+
+# rule-seed
+app:sample-notes  login.example.com:443  process unknown (no --process)  mode ask (default)
+  guard    pass   the proxy applies the fixed guards when it connects: the host itself, host loopback, the LAN
+  mode     pass   ask
+  rule     allow  seed-e26614 (seed, always), from profile sample-notes seed_hosts
+decision: allow (seed-e26614)
+
+# default-ask
+app:sample-notes  new.example.com:443  process com.example.notes  mode ask (default)
+  guard    pass   the proxy applies the fixed guards when it connects: the host itself, host loopback, the LAN
+  mode     pass   ask
+  rule     pass   no rule matches
+  default  ask    ask
+decision: ask (ask)
+In mode ask, paddock asks you. The gate denies a process outside the app at once, as a connection of the guest system (system).
+
+# default-egress
+app:sample-notes  new.example.com:443  process unknown (no --process)  mode egress (default)
+  guard    pass   the proxy applies the fixed guards when it connects: the host itself, host loopback, the LAN
+  mode     pass   egress
+  rule     pass   no rule matches
+  default  allow  egress
+decision: allow (egress)
+

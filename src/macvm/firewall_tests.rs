@@ -1,5 +1,6 @@
 use super::*;
 use crate::broker::ConnectAnswer;
+use crate::macvm::proxy_header::Identity;
 use std::os::unix::fs::PermissionsExt;
 
 fn rule(app: &str, host: &str, port: Port, verdict: Verdict, scope: Scope, by: &str) -> Rule {

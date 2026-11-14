@@ -1,0 +1,65 @@
+{
+  "v": 1,
+  "app": "sample-notes",
+  "running": false,
+  "last_session": true,
+  "log": "/home/demo/home/.local/share/paddock/macvm/profiles.noindex/sample-notes/default/logs/connections.jsonl",
+  "connections": [
+    {
+      "time": "2025-11-14T08:05:00Z",
+      "last": "2025-11-14T08:05:30Z",
+      "host": "new.example.com",
+      "port": 443,
+      "verdict": "ask",
+      "answer": "ask",
+      "rule": "ask",
+      "process": "com.example.notes",
+      "team": "EXAMPLE123",
+      "count": 1,
+      "up": 100,
+      "down": 2000
+    },
+    {
+      "time": "2025-11-14T08:03:20Z",
+      "last": "2025-11-14T08:03:50Z",
+      "host": "login.example.com",
+      "port": 443,
+      "verdict": "allow",
+      "answer": "allow",
+      "rule": "seed-0",
+      "process": "com.example.notes",
+      "team": "EXAMPLE123",
+      "count": 1,
+      "up": 100,
+      "down": 2000
+    },
+    {
+      "time": "2025-11-14T08:01:40Z",
+      "last": "2025-11-14T08:02:10Z",
+      "host": "a.cdn.example.com",
+      "port": 443,
+      "verdict": "allow",
+      "answer": "allow",
+      "rule": "rule-bbbbbb",
+      "process": "com.example.notes",
+      "team": "EXAMPLE123",
+      "count": 7,
+      "up": 700,
+      "down": 14000
+    },
+    {
+      "time": "2025-11-14T08:00:00Z",
+      "last": "2025-11-14T08:00:30Z",
+      "host": "telemetry.example.com",
+      "port": 443,
+      "verdict": "deny",
+      "answer": "deny",
+      "rule": "rule-aaaaaa",
+      "process": "com.example.notes",
+      "team": "EXAMPLE123",
+      "count": 3,
+      "up": 300,
+      "down": 6000
+    }
+  ]
+}

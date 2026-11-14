@@ -1,0 +1,50 @@
+{
+  "v": 2,
+  "ok": true,
+  "subjects": 1,
+  "findings": [
+    {
+      "subject": {
+        "kind": "app",
+        "name": "sample-notes",
+        "id": "app:sample-notes"
+      },
+      "level": "warning",
+      "what": "ip-in-list",
+      "rule": "seed-85ebad",
+      "detail": "10.0.0.5 is an IP address in [network] endpoints or allow. Modes api and allowlist take host names only, so paddock ignores it"
+    },
+    {
+      "subject": {
+        "kind": "app",
+        "name": "sample-notes",
+        "id": "app:sample-notes"
+      },
+      "level": "warning",
+      "what": "bad-entry",
+      "detail": "\"a b\" in seed_hosts is not a host name, an IP address or *.name, and the session skips it"
+    },
+    {
+      "subject": {
+        "kind": "app",
+        "name": "sample-notes",
+        "id": "app:sample-notes"
+      },
+      "level": "warning",
+      "what": "unknown-process",
+      "rule": "rule-dddddd",
+      "detail": "rule-dddddd is a rule for the process unknown. It matches only connections that the guest proxy cannot name. Use * for every process"
+    },
+    {
+      "subject": {
+        "kind": "app",
+        "name": "sample-notes",
+        "id": "app:sample-notes"
+      },
+      "level": "warning",
+      "what": "shadowed",
+      "rule": "rule-cccccc",
+      "detail": "rule-cccccc never decides: rule-aaaaaa has the same process, host and port and wins the tie"
+    }
+  ]
+}

@@ -756,3 +756,7 @@ pub fn connections(env: &HostEnv, name: &str, limit: usize) -> Result<Connection
 #[cfg(test)]
 #[path = "rules_cli_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rules_cli_golden_tests.rs"]
+mod golden_tests;

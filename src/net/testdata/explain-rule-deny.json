@@ -1,0 +1,35 @@
+{
+  "v": 2,
+  "subject": {
+    "kind": "app",
+    "name": "sample-notes",
+    "id": "app:sample-notes"
+  },
+  "host": "telemetry.example.com",
+  "port": 443,
+  "process": "com.example.notes",
+  "mode": "ask",
+  "mode_source": "default",
+  "decision": "deny",
+  "step": "rule",
+  "rule": "rule-aaaaaa",
+  "steps": [
+    {
+      "step": "guard",
+      "result": "pass",
+      "detail": "the proxy applies the fixed guards when it connects: the host itself, host loopback, the LAN"
+    },
+    {
+      "step": "mode",
+      "result": "pass",
+      "detail": "ask"
+    },
+    {
+      "step": "rule",
+      "result": "deny",
+      "rule": "rule-aaaaaa",
+      "source": "you",
+      "lifetime": "always"
+    }
+  ]
+}
