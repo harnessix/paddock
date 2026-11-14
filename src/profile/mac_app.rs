@@ -15,10 +15,14 @@ pub struct MacApp {
     /// Support/DISPLAY_NAME`.
     pub user_data: Option<String>,
     /// The app uses Apple's App Sandbox, which cannot run inside
-    /// `sandbox-exec`. paddock refuses it even before it reads the
-    /// signature.
+    /// `sandbox-exec`. The entitlements of the bundle's binary decide;
+    /// this flag answers only when paddock cannot read the bundle
+    /// (app/macroute.rs). An App Sandbox app runs in the macOS guest.
     #[serde(default)]
     pub app_sandbox: bool,
+    /// One line that the start prints when the app runs in the macOS
+    /// guest, for an app that does not work fully there.
+    pub guest_note: Option<String>,
     /// Host globs (`x.y` or `*.x.y`, port 443) that the firewall of the
     /// macOS guest route allows for this app with `by = "profile"`, so a
     /// plain login asks nothing. The user's own rules win over them.

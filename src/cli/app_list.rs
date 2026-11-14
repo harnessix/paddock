@@ -58,14 +58,56 @@ pub(super) fn list(env: &HostEnv, json: bool) -> Result<i32> {
 /// bundle` of `paddock app add`, or a built-in `[app.macos]` bundle that
 /// is installed on this Mac. Each has the status of `paddock app status
 /// --json` (state, sizes, next start) for the default home.
+///
+/// `route` is the route of a start without `--backend`: `seatbelt` or
+/// `macvm` (the guest), and `route_why` says why in one line. An app
+/// without App Sandbox runs under Seatbelt (app/macroute.rs).
 fn profiles_json(env: &HostEnv) -> serde_json::Value {
+    #[cfg(target_os = "macos")]
+    let read = paddock::backend::seatbelt::entitlements;
+    #[cfg(not(target_os = "macos"))]
+    let read =
+        |_: &std::path::Path| -> Result<String> { anyhow::bail!("codesign runs only on macOS") };
     profiles_json_at(
         env,
         std::path::Path::new(paddock::macvm::host_app::SYSTEM_ROOT),
+        &read,
     )
 }
 
-fn profiles_json_at(env: &HostEnv, app_root: &std::path::Path) -> serde_json::Value {
+/// The route of an app without `--backend`, and why.
+fn route_of(
+    name: &str,
+    profile: Option<&paddock::profile::Profile>,
+    bundle: Option<&std::path::Path>,
+    read: &dyn Fn(&std::path::Path) -> Result<String>,
+) -> (&'static str, String) {
+    let mac = profile
+        .and_then(|p| p.app.as_ref())
+        .and_then(|a| a.macos.as_ref());
+    let label = profile
+        .map(app::app_label)
+        .unwrap_or_else(|| name.to_string());
+    let facts = app::RouteFacts {
+        profile: mac.is_some(),
+        sandbox: paddock::backend::seatbelt::app_sandbox_of(
+            bundle
+                .map(std::path::Path::to_path_buf)
+                .ok_or_else(|| anyhow::anyhow!("{name} is not installed")),
+            mac.is_some_and(|m| m.app_sandbox),
+            read,
+        ),
+        guest_option: None,
+    };
+    let (route, why) = app::default_route(&label, &facts);
+    (route.backend(), why)
+}
+
+fn profiles_json_at(
+    env: &HostEnv,
+    app_root: &std::path::Path,
+    read: &dyn Fn(&std::path::Path) -> Result<String>,
+) -> serde_json::Value {
     use paddock::macvm::{golden, host, host_app, layout::Layout, status};
     use std::collections::BTreeMap;
     let layout = Layout::new(env);
@@ -125,6 +167,8 @@ fn profiles_json_at(env: &HostEnv, app_root: &std::path::Path) -> serde_json::Va
                 })
                 .flatten();
             let b = bundles.get(&name);
+            let profile = factory.as_ref().and_then(|f| f.profile(&name));
+            let (route, route_why) = route_of(&name, profile, b.map(|b| b.path.as_path()), read);
             let launcher = b.is_some_and(|b| {
                 paddock::launchers::macapp::launcher_path(env, &b.display_name).exists()
             });
@@ -139,6 +183,8 @@ fn profiles_json_at(env: &HostEnv, app_root: &std::path::Path) -> serde_json::Va
                 "icon": b.and_then(|b| b.icon.as_ref()),
                 "launcher": launcher,
                 "blocked": blocked.get(&name),
+                "route": route,
+                "route_why": route_why,
                 "status": status,
             })
         })
@@ -147,6 +193,12 @@ fn profiles_json_at(env: &HostEnv, app_root: &std::path::Path) -> serde_json::Va
 }
 #[cfg(test)]
 mod tests {
+    use anyhow::Result;
+    use std::path::Path;
+
+    fn no_codesign(_: &Path) -> Result<String> {
+        anyhow::bail!("no codesign in this test")
+    }
     #[test]
     fn empty_list_is_versioned_json() {
         let t = tempfile::tempdir().unwrap();
@@ -157,7 +209,7 @@ mod tests {
             1,
             Default::default(),
         );
-        let encoded = super::profiles_json_at(&env, t.path()).to_string();
+        let encoded = super::profiles_json_at(&env, t.path(), &no_codesign).to_string();
         let value: serde_json::Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(value["v"], 1);
         assert_eq!(value["profiles"], serde_json::json!([]));
@@ -204,8 +256,10 @@ mod tests {
         let layout = paddock::macvm::layout::Layout::new(&env);
         let other = layout.profile("old-app", "work");
         std::fs::create_dir_all(&other.dir).unwrap();
-        let v: serde_json::Value =
-            serde_json::from_str(&super::profiles_json_at(&env, t.path()).to_string()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(
+            &super::profiles_json_at(&env, t.path(), &no_codesign).to_string(),
+        )
+        .unwrap();
         assert_eq!(v["v"], 1);
         let all = v["profiles"].as_array().unwrap();
         let notes = all
@@ -231,9 +285,15 @@ mod tests {
         assert_eq!(old["status"], serde_json::Value::Null);
         assert_eq!(old["bundle"], serde_json::Value::Null);
         assert_eq!(notes["blocked"], serde_json::Value::Null);
+        // An added app has no app profile: only the guest runs it.
+        assert_eq!(notes["route"], "macvm");
+        assert!(notes["route_why"]
+            .as_str()
+            .unwrap()
+            .contains("no app profile"));
         // The bundle goes: the app stays listed, blocked with the line.
         std::fs::remove_dir_all(p.join("Notes.app")).unwrap();
-        let v = super::profiles_json_at(&env, t.path());
+        let v = super::profiles_json_at(&env, t.path(), &no_codesign);
         let notes = v["profiles"]
             .as_array()
             .unwrap()
@@ -245,5 +305,78 @@ mod tests {
             notes["blocked"].as_str().unwrap().contains("Notes.app"),
             "{notes}"
         );
+    }
+
+    /// `route` follows the entitlements of the installed bundle: Seatbelt
+    /// without App Sandbox, the guest with it.
+    #[test]
+    fn the_route_follows_the_bundle() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path();
+        let env = paddock::env::HostEnv::from_parts(
+            p.join("home"),
+            "demo".into(),
+            1,
+            1,
+            [
+                (
+                    "XDG_DATA_HOME".to_string(),
+                    p.join("data").display().to_string(),
+                ),
+                (
+                    "XDG_CONFIG_HOME".to_string(),
+                    p.join("config").display().to_string(),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let app = p.join("Applications/ChatGPT.app/Contents");
+        std::fs::create_dir_all(app.join("MacOS")).unwrap();
+        std::fs::write(
+            app.join("Info.plist"),
+            "<plist><dict><key>CFBundleExecutable</key><string>ChatGPT</string><key>CFBundleName</key><string>ChatGPT</string><key>CFBundleShortVersionString</key><string>1.0</string></dict></plist>",
+        )
+        .unwrap();
+        // The fake binary holds the entitlements that the fake codesign reads.
+        let codesign = |exe: &Path| -> Result<String> { Ok(std::fs::read_to_string(exe)?) };
+        let route = |flag: &str| {
+            std::fs::write(
+                app.join("MacOS/ChatGPT"),
+                format!(
+                    "<plist><dict><key>com.apple.security.app-sandbox</key>{flag}</dict></plist>"
+                ),
+            )
+            .unwrap();
+            let v = super::profiles_json_at(&env, p, &codesign);
+            let c = v["profiles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["name"] == "chatgpt-desktop")
+                .expect("the installed ChatGPT")
+                .clone();
+            (
+                c["route"].as_str().unwrap().to_string(),
+                c["route_why"].as_str().unwrap().to_string(),
+            )
+        };
+        let (r, why) = route("<false/>");
+        assert_eq!(r, "seatbelt", "{why}");
+        assert!(why.contains("does not use Apple's App Sandbox"), "{why}");
+        let (r, why) = route("<true/>");
+        assert_eq!(r, "macvm", "{why}");
+        assert!(why.contains("uses Apple's App Sandbox"), "{why}");
+        // No codesign: the profile flag of chatgpt-desktop answers.
+        let v = super::profiles_json_at(&env, p, &no_codesign);
+        let c = v["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["name"] == "chatgpt-desktop")
+            .unwrap()
+            .clone();
+        assert_eq!(c["route"], "macvm");
+        assert!(c["route_why"].as_str().unwrap().contains("its profile"));
     }
 }

@@ -43,8 +43,116 @@ pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 /// Why an App-Sandboxed app is refused.
 pub fn app_sandbox_message(name: &str) -> String {
     format!(
-        "{name} uses Apple's App Sandbox, which cannot run inside paddock's Seatbelt sandbox (it stops with forbidden-sandbox-reinit). Apple already confines it: start it as usual, outside paddock"
+        "{name} uses Apple's App Sandbox, which cannot run inside paddock's Seatbelt sandbox (it stops with forbidden-sandbox-reinit). Run it in paddock's macOS guest: paddock app run {name} --backend macvm"
     )
+}
+
+/// Whether an app uses Apple's App Sandbox, and where paddock learned it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppSandbox {
+    pub on: bool,
+    pub from: SandboxSource,
+}
+
+/// Where the App Sandbox answer comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SandboxSource {
+    /// The entitlements of the binary of this bundle.
+    Bundle(PathBuf),
+    /// `[app.macos] app_sandbox` of the profile, because the bundle could
+    /// not be read for the reason.
+    Profile { reason: String },
+}
+
+/// The App Sandbox answer of an app: the entitlements of the binary of
+/// `bundle`, read with `read` (`codesign`, [`entitlements`] on a Mac).
+/// When the bundle, its binary or the entitlements cannot be read, the
+/// profile's `app_sandbox` flag answers instead. An unsigned binary has no
+/// entitlements, so it does not use App Sandbox.
+pub fn app_sandbox_of(
+    bundle: Result<PathBuf>,
+    profile_flag: bool,
+    read: impl Fn(&Path) -> Result<String>,
+) -> AppSandbox {
+    let probe = bundle.and_then(|b| {
+        let exe = bundle_exe(&b)?;
+        let ent = read(&exe)?;
+        Ok((b, app_sandboxed(&ent)))
+    });
+    match probe {
+        Ok((b, on)) => AppSandbox {
+            on,
+            from: SandboxSource::Bundle(b),
+        },
+        Err(e) => AppSandbox {
+            on: profile_flag,
+            from: SandboxSource::Profile {
+                reason: format!("{e:#}"),
+            },
+        },
+    }
+}
+
+/// The variable with which Chromium on macOS finds its temporary folder.
+/// Chromium ignores `TMPDIR` and uses the per-user folder of the system
+/// (`getconf DARWIN_USER_TEMP_DIR`, under /var/folders), which Seatbelt
+/// denies, so its single-instance lock fails and the app exits with 21.
+pub const CHROMIUM_TMP_VAR: &str = "MAC_CHROMIUM_TMPDIR";
+
+/// What Chromium adds to [`CHROMIUM_TMP_VAR`] for its single-instance
+/// socket: `/.org.chromium.Chromium.XXXXXX/SingletonSocket` is 46 bytes,
+/// and the rest is room for a longer vendor prefix.
+pub const CHROMIUM_SOCKET_ROOM: usize = 52;
+
+/// Chromium's temporary folder of a run: the folder `chromium` in the
+/// run's private TMPDIR. Chromium puts its single-instance socket there,
+/// and the TMPDIR in the private home is too long for the 104 byte limit
+/// of a socket path. So the value of [`CHROMIUM_TMP_VAR`] is the short
+/// link `ct` in a socket folder of the run that leaves
+/// [`CHROMIUM_SOCKET_ROOM`] bytes, and the link goes when the run ends.
+/// The policy also allows sockets under the link itself. The value, and
+/// a warning when even the link leaves too little room for the socket.
+pub fn chromium_tmp(
+    env: &HostEnv,
+    spec: &SandboxSpec,
+    tmp: &Path,
+    p: &mut Policy,
+) -> Result<(PathBuf, Option<String>)> {
+    let rel = tmp
+        .strip_prefix(&spec.home_src)
+        .with_context(|| format!("{} is not in the private home", tmp.display()))?
+        .join("chromium");
+    crate::safefs::Root::open(&spec.home_src)?.dir(&rel, true)?;
+    let dir = spec.home_src.join(&rel);
+    let link = crate::sockpath::host_socket_room(
+        &env.paddock_run(),
+        env.uid,
+        &spec.id,
+        "ct",
+        CHROMIUM_SOCKET_ROOM,
+    )?;
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&dir, &link)
+        .with_context(|| format!("cannot link {} to {}", link.display(), dir.display()))?;
+    let at_link = match (link.parent(), link.file_name()) {
+        (Some(parent), Some(n)) => real(parent).join(n),
+        _ => link.clone(),
+    };
+    p.add(
+        at_link,
+        Access::Sockets,
+        "Chromium's single-instance socket, through the short link of MAC_CHROMIUM_TMPDIR",
+    );
+    let warn = (link.as_os_str().len() + CHROMIUM_SOCKET_ROOM >= crate::sockpath::max_len())
+        .then(|| {
+            format!(
+                "{CHROMIUM_TMP_VAR} is {} bytes long ({}): the single-instance socket of the app can pass the {} byte limit of a socket path, and the app can then exit at start",
+                link.as_os_str().len(),
+                link.display(),
+                crate::sockpath::max_len()
+            )
+        });
+    Ok((link, warn))
 }
 
 /// The first bundle of the profile that exists.
@@ -288,6 +396,7 @@ pub fn app_env(
     env: &HostEnv,
     spec: &SandboxSpec,
     tmp: &Path,
+    chromium_tmp: Option<&Path>,
     proxy: Option<u16>,
 ) -> BTreeMap<String, String> {
     let mut vars = super::base_env(env, spec);
@@ -316,6 +425,15 @@ pub fn app_env(
     // Moves NSHomeDirectory, the FileManager home and Application Support.
     vars.insert("CFFIXED_USER_HOME".into(), home);
     vars.insert("TMPDIR".into(), tmp.display().to_string());
+    // A Chromium app ignores TMPDIR (CHROMIUM_TMP_VAR).
+    match chromium_tmp {
+        Some(c) => {
+            vars.insert(CHROMIUM_TMP_VAR.into(), c.display().to_string());
+        }
+        None => {
+            vars.remove(CHROMIUM_TMP_VAR);
+        }
+    }
     vars.insert("PATH".into(), "/usr/bin:/bin:/usr/sbin:/sbin".into());
     // Network mode host keeps the host proxy variables, as on Linux. The
     // other modes use paddock's proxy or none.
@@ -495,13 +613,18 @@ pub fn run_app(env: &HostEnv, o: &crate::app::AppOptions) -> Result<i32> {
             o.name
         )
     })?;
-    if mac.app_sandbox {
-        bail!(app_sandbox_message(&o.name));
-    }
     let user = Manifest::load(env, &env.home.join(".paddock-no-project"))?.merged;
     refuse_linux_only(&o.name, o.backend.as_deref(), user.apps.get(&o.name))?;
 
-    let bundle = find_bundle(env, &o.name, &mac)?;
+    // The bundle decides, never the profile alone: the same bundle as the
+    // route choice (app/macroute.rs), `[apps.NAME] bundle` first.
+    let bundle = crate::macvm::host_app::find_bundle(
+        Path::new(crate::macvm::host_app::SYSTEM_ROOT),
+        env,
+        &o.name,
+        Some(&profile),
+        user.apps.get(&o.name),
+    )?;
     let exe = bundle_exe(&bundle)?;
     if app_sandboxed(&entitlements(&exe)?) {
         bail!(app_sandbox_message(&o.name));
@@ -624,7 +747,16 @@ pub fn run_app(env: &HostEnv, o: &crate::app::AppOptions) -> Result<i32> {
         electron.then(|| electron_args(&ud, proxy)),
         &args,
     );
-    let mut vars = app_env(env, spec, &tmp, proxy);
+    let chromium = if electron {
+        let (dir, warn) = chromium_tmp(env, spec, &tmp, &mut pol)?;
+        if let Some(w) = warn {
+            log::warn!("{w}");
+        }
+        Some(dir)
+    } else {
+        None
+    };
+    let mut vars = app_env(env, spec, &tmp, chromium.as_deref(), proxy);
     if spec.device_socket.is_some() {
         let me = std::env::current_exe()
             .and_then(std::fs::canonicalize)

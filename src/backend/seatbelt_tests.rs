@@ -215,7 +215,7 @@ fn the_environment_moves_home_and_points_at_the_proxy() {
     );
     s.set_env("HTTPS_PROXY", "http://127.0.0.1:3131", "network: api proxy");
     let tmp = s.home_src.join(".paddock-tmp/vscode-1");
-    let v = app_env(&env, &s, &tmp, Some(4567));
+    let v = app_env(&env, &s, &tmp, None, Some(4567));
     let home = s.home_src.display().to_string();
     assert_eq!(v["HOME"], home);
     assert_eq!(v["CFFIXED_USER_HOME"], home);
@@ -227,8 +227,56 @@ fn the_environment_moves_home_and_points_at_the_proxy() {
         s.home_src.join(".config").display().to_string()
     );
     assert!(!v.contains_key("WAYLAND_DISPLAY"));
-    let none = app_env(&env, &s, &tmp, None);
+    let none = app_env(&env, &s, &tmp, None, None);
     assert!(!none.contains_key("HTTPS_PROXY"));
+}
+
+/// A Chromium app gets MAC_CHROMIUM_TMPDIR: a short link to the folder
+/// `chromium` in the run's TMPDIR, and the policy allows its socket there.
+#[test]
+fn a_chromium_app_gets_its_temporary_folder() {
+    let t = tempfile::tempdir().unwrap();
+    let (env, s) = spec(t.path());
+    // The run folder exists before a start (Linux makes no socket folder).
+    std::fs::create_dir_all(env.paddock_run().join(&s.id)).unwrap();
+    let tmp = s.home_src.join(".paddock-tmp/vscode-1");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let mut p = Policy::new(Net::Localhost);
+    let (link, warn) = chromium_tmp(&env, &s, &tmp, &mut p).unwrap();
+    // The temporary folder of this test is long; on macOS the link is
+    // short (seatbelt_macos_tests). A link without room gets the warning.
+    let room = link.as_os_str().len() + CHROMIUM_SOCKET_ROOM < crate::sockpath::max_len();
+    assert_eq!(warn.is_none(), room, "{warn:?}");
+    if let Some(w) = &warn {
+        assert!(w.starts_with(CHROMIUM_TMP_VAR), "{w}");
+        assert!(w.contains("byte limit"), "{w}");
+    }
+    assert_eq!(link.file_name().unwrap(), "ct");
+    assert_eq!(std::fs::read_link(&link).unwrap(), tmp.join("chromium"));
+    assert!(tmp.join("chromium").is_dir());
+    let at_link = real(link.parent().unwrap()).join("ct");
+    assert!(p
+        .paths
+        .iter()
+        .any(|r| r.path == at_link && r.access == Access::Sockets));
+    // The folder is in TMPDIR, so the policy of the run already allows
+    // files there.
+    assert!(link
+        .canonicalize()
+        .unwrap()
+        .starts_with(tmp.canonicalize().unwrap()));
+    let v = app_env(&env, &s, &tmp, Some(&link), None);
+    assert_eq!(v[CHROMIUM_TMP_VAR], link.display().to_string());
+    assert_eq!(v["TMPDIR"], tmp.display().to_string());
+    // A second start of the same run replaces the link.
+    chromium_tmp(&env, &s, &tmp, &mut p).unwrap();
+    // Any other app gets none, also when the host has the variable.
+    let mut s2 = s.clone();
+    s2.set_env(CHROMIUM_TMP_VAR, "/var/folders/x", "host");
+    assert!(!app_env(&env, &s2, &tmp, None, None).contains_key(CHROMIUM_TMP_VAR));
+    // A TMPDIR outside the private home is refused.
+    assert!(chromium_tmp(&env, &s, Path::new("/tmp/x"), &mut p).is_err());
+    crate::sockpath::remove_run_sockets(&env.paddock_run(), env.uid, &s.id);
 }
 
 #[test]
@@ -243,12 +291,12 @@ fn network_host_keeps_the_host_proxy_variables() {
     );
     s.set_env("NO_PROXY", "intranet", "network: host proxy");
     let tmp = s.home_src.join(".paddock-tmp/vscode-1");
-    let v = app_env(&env, &s, &tmp, None);
+    let v = app_env(&env, &s, &tmp, None, None);
     assert_eq!(v["HTTPS_PROXY"], "http://proxy.example:3128");
     assert_eq!(v["NO_PROXY"], "intranet");
     // The other modes drop them: paddock's proxy or no network.
     s.network = Network::None;
-    let v = app_env(&env, &s, &tmp, None);
+    let v = app_env(&env, &s, &tmp, None, None);
     assert!(!v.contains_key("HTTPS_PROXY") && !v.contains_key("NO_PROXY"));
 }
 

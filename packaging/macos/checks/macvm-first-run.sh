@@ -178,7 +178,7 @@ fi
 macos_major=$(sw_vers -productVersion | cut -d. -f1)
 
 # ---- refusal ------------------------------------------------------------
-"$PADDOCK" app run "$APP" >"$OUT/refusal.out" 2>&1
+"$PADDOCK" app run "$APP" --backend macvm >"$OUT/refusal.out" 2>&1
 code=$?
 [ "$code" = 1 ] && ok "refusal exit 1" || fail "refusal exit 1" "exit $code"
 want refusal no_golden 'paddock macvm setup'
@@ -305,7 +305,7 @@ fi
 # --network egress: the login must not wait for a person at a firewall
 # panel. "first-run seeds" below proves instead that the seeds of the
 # profile cover every host of the login, so mode ask would ask nothing.
-"$PADDOCK" app run "$APP" --network egress >"$OUT/first-run.out" 2>&1 &
+"$PADDOCK" app run "$APP" --backend macvm --network egress >"$OUT/first-run.out" 2>&1 &
 if wait_for 120 windows_of "$SHIM"; then ok "first-run login window"; else fail "first-run login window" "no window of $SHIM in 120 s"; fi
 want first-run start_backend 'backend   macvm'
 want first-run start_memory 'GiB for the guest'
@@ -354,7 +354,7 @@ grep -oE '"host":"[^"]*","port":[0-9]+' "$OUT/connections.out" | sort -u | sed '
 # Wait until the shim of the session is gone, at most 60 s.
 wait_for 60 sh -c "pgrep -f 'shims/$APP.app/' >/dev/null && echo 0 || echo 1" >/dev/null
 start=$(date +%s)
-"$PADDOCK" app run "$APP" >"$OUT/warm.out" 2>&1 &
+"$PADDOCK" app run "$APP" --backend macvm >"$OUT/warm.out" 2>&1 &
 if wait_for 10 windows_of "$SHIM"; then
   ok "warm window in $(($(date +%s) - start)) s"
 else

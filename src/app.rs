@@ -210,7 +210,9 @@ use crate::spec::{Mount, MountKind, Network};
 /// Which route an app takes on macOS: the guest VM or Seatbelt.
 #[path = "app/macroute.rs"]
 mod macroute;
-pub use macroute::{app_label, mac_route, MacRoute};
+pub use macroute::{
+    app_label, default_route, guest_option, mac_route, MacRoute, RouteChoice, RouteFacts,
+};
 
 #[derive(Default)]
 pub struct AppOptions {
@@ -335,15 +337,17 @@ pub fn app_args(profile: &Profile, roots: &[PathBuf], extra: &[String]) -> Vec<S
 
 pub fn run(env: &HostEnv, o: &AppOptions) -> Result<i32> {
     crate::storage::guard::before_run(env, o.roots.first().map(PathBuf::as_path), false)?;
-    if o.backend.as_deref() == Some(crate::macvm::host::BACKEND) {
-        return crate::macvm::host::run_app(env, o);
-    }
-    // macOS: the guest VM by default, else Seatbelt instead of bwrap,
-    // Wayland and D-Bus.
+    // macOS: Seatbelt instead of bwrap, Wayland and D-Bus, or the guest VM
+    // for an App Sandbox app and `--backend macvm` (app/macroute.rs).
     #[cfg(target_os = "macos")]
     return macroute::run_macos(env, o);
     #[cfg(not(target_os = "macos"))]
-    run_linux(env, o)
+    {
+        if o.backend.as_deref() == Some(crate::macvm::host::BACKEND) {
+            return crate::macvm::host::run_app(env, o);
+        }
+        run_linux(env, o)
+    }
 }
 
 #[cfg(not(target_os = "macos"))]

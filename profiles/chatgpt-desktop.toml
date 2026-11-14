@@ -19,16 +19,19 @@ display_name = "ChatGPT"
 icon = "chatgpt"
 schemes = ["codex"]
 
-# On macOS the ChatGPT app uses Apple's App Sandbox, which cannot run inside
-# Seatbelt, so `--backend seatbelt` refuses it: Apple already confines it.
-# The macOS guest route runs it unchanged, under Apple's own sandbox inside
-# the guest, and that route is the default on macOS.
+# On macOS the entitlements of the bundle decide the route. This build of
+# ChatGPT (bundle id com.openai.codex) does not use Apple's App Sandbox, so
+# it runs under Seatbelt on the Mac. A build with App Sandbox runs in
+# paddock's macOS guest, under Apple's own sandbox. app_sandbox = true
+# answers only when paddock cannot read the bundle: older builds used App
+# Sandbox, and the guest is the route that runs both kinds.
 # An App Store copy of the app carries Contents/_MASReceipt. The guest has
 # no Apple ID, so `paddock app run` refuses such a bundle with one line and
 # says to install the vendor's download into /Applications instead.
 [app.macos]
 bundles = ["/Applications/ChatGPT.app"]
 app_sandbox = true
+guest_note = "ChatGPT cannot send messages in a macOS VM: it waits only 1 second for an Apple DeviceCheck token, and a VM needs about 1.5 seconds. Without --backend macvm, a ChatGPT build without App Sandbox runs under Seatbelt, where messages work"
 # The hosts of a plain login, which the firewall of paddock's macOS guest
 # allows with by = "profile", so the first run asks nothing. "*.x.y" is
 # every name under x.y, not x.y itself. The test
