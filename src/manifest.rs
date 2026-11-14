@@ -218,6 +218,10 @@ pub struct AppCfg {
     /// a bundle the user dropped on the drag target, and it wins over the
     /// `[app.macos] bundles` list of the profile.
     pub bundle: Option<String>,
+    /// macOS: the route that the user chose for the app, `seatbelt` or
+    /// `macvm` (`paddock app backend NAME`). Without it, paddock picks the
+    /// route from the bundle (app/routes.rs).
+    pub backend: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]

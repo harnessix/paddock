@@ -45,6 +45,12 @@ extern "C" {
     fn CFRelease(cf: *const c_void);
 }
 
+/// The agent has the Screen Recording permission now: a query, no prompt.
+pub fn screen_recording_granted() -> bool {
+    // SAFETY: a plain query.
+    unsafe { CGPreflightScreenCaptureAccess() }
+}
+
 // <CoreGraphics/CGDirectDisplay.h>, <CGEvent.h>, <CGImage.h>. The event
 // and image types are plain pointers here: this file owns their releases.
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -299,11 +305,7 @@ impl Screen for MacScreen {
     }
 
     fn permissions(&mut self) -> (bool, bool) {
-        // SAFETY: a plain query.
-        (
-            unsafe { CGPreflightScreenCaptureAccess() },
-            ax::trusted_now(),
-        )
+        (screen_recording_granted(), ax::trusted_now())
     }
 
     fn on_screen(&mut self) -> Vec<RawWindow> {

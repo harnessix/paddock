@@ -411,7 +411,25 @@ impl Layout {
     /// hash is left as it is. `None` when the install has no agent: the
     /// session runs without the share.
     pub fn agent_share(&self, install_dir: &Path, version: &str) -> Result<Option<PathBuf>> {
-        use super::guest_files::{BINARY, BINARY_SHA256};
+        #[cfg(target_os = "macos")]
+        let mut sign = |p: &Path| super::agent_sign::ensure_identifier(p, super::diskimage::run);
+        #[cfg(not(target_os = "macos"))]
+        let mut sign = |_: &Path| Ok(false);
+        self.agent_share_with(install_dir, version, &mut sign)
+    }
+
+    /// [`Layout::agent_share`] with the signature step: `sign` gives the
+    /// copy in the share the agent's identifier when the install's binary
+    /// lacks it (`agent_sign.rs`), and says whether it changed the copy.
+    /// The share keeps the hash of the install's binary in
+    /// `paddock-guest.source.sha256`, so a signed copy is made once.
+    pub fn agent_share_with(
+        &self,
+        install_dir: &Path,
+        version: &str,
+        sign: &mut dyn FnMut(&Path) -> Result<bool>,
+    ) -> Result<Option<PathBuf>> {
+        use super::guest_files::{BINARY, BINARY_SHA256, SOURCE_SHA256};
         let source = install_dir.join(BINARY);
         if !source.is_file() {
             return Ok(None);
@@ -427,10 +445,16 @@ impl Layout {
         let dir = self.agent_dir(version);
         let binary = dir.join(BINARY);
         let sha = dir.join(BINARY_SHA256);
-        let same = std::fs::read_to_string(&sha)
-            .is_ok_and(|s| s.trim().eq_ignore_ascii_case(&real))
-            && binary.is_file()
-            && sha256_file(&binary).is_ok_and(|h| h == real);
+        let source_sha = dir.join(SOURCE_SHA256);
+        let shared = std::fs::read_to_string(&sha).map(|s| s.trim().to_ascii_lowercase());
+        let from = std::fs::read_to_string(&source_sha)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .ok();
+        let same = shared.as_ref().is_ok_and(|s| {
+            from.as_deref().unwrap_or(s.as_str()) == real
+                && binary.is_file()
+                && sha256_file(&binary).is_ok_and(|h| h == *s)
+        });
         if same {
             return Ok(Some(dir));
         }
@@ -444,11 +468,27 @@ impl Layout {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
         }
+        let signed = match sign(&tmp) {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        };
+        let copy = if signed {
+            sha256_file(&tmp).with_context(|| text::cannot_read(&tmp))?
+        } else {
+            real.clone()
+        };
         commit(&tmp).with_context(|| text::cannot_commit(&binary))?;
         let tmp = partial(&sha);
-        crate::privfs::write(&tmp, format!("{real}\n"))
+        crate::privfs::write(&tmp, format!("{copy}\n"))
             .with_context(|| text::cannot_write(&tmp))?;
         commit(&tmp).with_context(|| text::cannot_commit(&sha))?;
+        let tmp = partial(&source_sha);
+        crate::privfs::write(&tmp, format!("{real}\n"))
+            .with_context(|| text::cannot_write(&tmp))?;
+        commit(&tmp).with_context(|| text::cannot_commit(&source_sha))?;
         Ok(Some(dir))
     }
 

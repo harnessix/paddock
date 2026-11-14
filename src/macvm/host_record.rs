@@ -85,6 +85,11 @@ pub struct Session {
     /// Why the session was suspended, for `paddock app status`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suspend_reason: Option<String>,
+    /// The last thing that the session did to a window by itself (a
+    /// window taken out of the guest's full screen), for `paddock app
+    /// status`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
 }
 
 fn first_instance() -> u32 {

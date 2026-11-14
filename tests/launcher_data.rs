@@ -358,3 +358,64 @@ fn a_long_merge_preview_is_cut_at_a_character() {
     );
     assert_eq!(preview(b"\xff\xfe"), (None, false));
 }
+
+/// `app status --json` and `app backend --json` of an app that never ran
+/// have the routes of the fixture, and `app backend` saves a choice and
+/// refuses the locked guest of ChatGPT with the reason and the issue.
+#[test]
+fn app_routes_have_the_shape_of_the_fixture() {
+    let h = Home::new();
+    let want = fixture("app-routes.json");
+    let status = h.json(&["app", "status", "chatgpt-desktop", "--json"]);
+    has_shape(&want, &status, "app status");
+    let routes = status["routes"].as_array().unwrap();
+    assert_eq!(routes.len(), 2);
+    assert_eq!(routes[1]["backend"], "macvm");
+    assert_eq!(routes[1]["available"], false);
+    assert!(routes[1]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("DeviceCheck"));
+    assert_eq!(
+        routes[1]["issue"],
+        "https://github.com/openai/codex/issues/56551"
+    );
+    assert_eq!(status["backend_saved"], false);
+
+    let shown = h.json(&["app", "backend", "chatgpt-desktop", "--json"]);
+    has_shape(&want, &shown, "app backend");
+    assert_eq!(shown["routes"], status["routes"]);
+
+    // A choice is saved in [apps.NAME] backend, and auto removes it.
+    // VS Code: its profile has no App Sandbox fallback, so both routes are
+    // open also where paddock cannot read the bundle.
+    let saved = h.json(&["app", "backend", "vscode", "macvm", "--json"]);
+    assert_eq!(saved["backend"], "macvm");
+    assert_eq!(saved["backend_saved"], true);
+    let saved = h.json(&["app", "backend", "vscode", "seatbelt", "--json"]);
+    assert_eq!(saved["backend"], "seatbelt");
+    assert_eq!(saved["backend_saved"], true);
+    let cfg = std::fs::read_to_string(h.root.join("cfg/paddock/config.toml")).unwrap();
+    assert!(cfg.contains("backend = \"seatbelt\""), "{cfg}");
+    let auto = h.json(&["app", "backend", "vscode", "auto", "--json"]);
+    assert_eq!(auto["backend_saved"], false);
+
+    // The locked guest is refused, and the file stays as it was.
+    let before =
+        std::fs::read_to_string(h.root.join("cfg/paddock/config.toml")).unwrap_or_default();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_paddock"));
+    c.args(["app", "backend", "chatgpt-desktop", "macvm"])
+        .env("HOME", h.root.join("home"))
+        .current_dir(h.root.join("home"))
+        .stdin(Stdio::null());
+    for (k, d) in VARS {
+        c.env(k, h.root.join(d));
+    }
+    let o = c.output().unwrap();
+    assert!(!o.status.success());
+    let err = text(&o.stderr);
+    assert!(err.contains("DeviceCheck"), "{err}");
+    assert!(err.contains("issues/56551"), "{err}");
+    let after = std::fs::read_to_string(h.root.join("cfg/paddock/config.toml")).unwrap_or_default();
+    assert_eq!(before, after);
+}

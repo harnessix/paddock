@@ -38,7 +38,7 @@
 #                signs the bundle while it still carries the `.app.partial`
 #                name, so this check is where a codesign that refuses that
 #                name shows up first.
-#   first        from no profile, `paddock app run chatgpt-desktop` reaches
+#   first        from no profile, `paddock app run chatgpt-desktop --backend macvm` reaches
 #                the app's main window within 120 s. events.jsonl has
 #                `"kind":"start"` with the word `fresh`, a `"kind":"copy"`
 #                line with a `secs` number, and a `"kind":"launch"` line.
@@ -191,7 +191,7 @@ host_icon() {
 # firewall, so no question may wait for a person (macvm-firewall.sh is the
 # check of the panel).
 start_session() {
-  paddock app run "$app" --network egress >"$tmp/run.out" 2>&1 &
+  paddock app run "$app" --backend macvm --network egress >"$tmp/run.out" 2>&1 &
   wait_line "$events" '"kind":"hello"' 180
 }
 
@@ -408,7 +408,7 @@ check_copy_partial() {
   printf '[apps.%s]\nbundle = "%s"\n' "$app" "$scratch/ChatGPT.app" \
     >"$XDG_CONFIG_HOME/paddock/config.toml"
 
-  paddock app run "$app" --network egress >"$tmp/partial.out" 2>&1 &
+  paddock app run "$app" --backend macvm --network egress >"$tmp/partial.out" 2>&1 &
   wait_line "$events" '"kind":"copy"' 180 || { fail copy-partial "no copy started"; return; }
   # Kill the shim while the copy runs: the guest keeps the partial.
   local pid
@@ -506,7 +506,7 @@ check_vscode() {
   (cd "$work/repo" && git init -q && git commit -q --allow-empty -m first) \
     || { fail vscode "git init failed"; return; }
   record="$root/sessions/vscode--default.json"
-  paddock app run vscode --network egress "$work/repo" >"$tmp/vscode.out" 2>&1 &
+  paddock app run vscode --backend macvm --network egress "$work/repo" >"$tmp/vscode.out" 2>&1 &
   local vs_events="$profiles/vscode/default/logs/events.jsonl"
   wait_line "$vs_events" '"kind":"launch"' 300 \
     || { fail vscode "VS Code did not launch: $(tail -3 "$tmp/vscode.out")"; return; }

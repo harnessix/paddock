@@ -13,7 +13,7 @@
 use super::crop::Display;
 use super::dock::{AppDelegate, DockAction};
 use super::order::{Change, Reason, Windows};
-use super::proto::{Request, WindowsEvent};
+use super::proto::{Frame, Request, WindowsEvent};
 use super::run::{Event, Session, Why};
 use super::run_input::InputShell;
 use super::run_vm::{Bench, Vm};
@@ -213,6 +213,9 @@ impl Session<'_> {
                     self.events
                         .record("window", "opened", &[("id", w.id as f64)]);
                 }
+                Change::LeaveGuestFullScreen { id, enter, back } => {
+                    self.leave_guest_full_screen(*id, *enter, *back);
+                }
                 Change::Close(id) => {
                     self.events
                         .record("window", "closed", &[("id", *id as f64)]);
@@ -250,8 +253,40 @@ impl Session<'_> {
         self.shell.windows.apply(&changes, &self.shell.places);
         self.shell.windows.reposition(&again, &self.shell.places);
         self.update_covers();
+        self.dock_windows();
+    }
+
+    /// The guest window of `id` entered the guest's full screen: the guest
+    /// leaves it, and the guest window gets the size of the host screen
+    /// that shows it (`enter`), or its frame from before (`back`). The
+    /// event log and `paddock app status` say so.
+    fn leave_guest_full_screen(&mut self, id: u32, enter: bool, back: Option<Frame>) {
+        self.send(Request::WindowFullScreen { id, on: false }, Why::Other);
+        let to = if enter {
+            let screen = self.shell.windows.screen_of(id);
+            self.shell
+                .order
+                .get(id)
+                .map(|e| super::order::fit_to_screen(e.saved.unwrap_or(e.frame), screen))
+        } else {
+            back
+        };
+        if let Some(frame) = to {
+            self.send(Request::WindowMove { id, frame }, Why::Other);
+        }
+        let line = text::guest_full_screen_left(id, enter);
+        self.events.record("window", &line, &[("id", id as f64)]);
+        self.update_record(|v| v["notice"] = serde_json::json!(line));
+    }
+
+    /// The windows of the Dock menu, and whether any of them shows.
+    fn dock_windows(&mut self) {
         let titles = self.shell.order.titles();
-        self.shell.dock.update(|s| s.windows = titles);
+        let none_shown = self.shell.order.none_shown();
+        self.shell.dock.update(|s| {
+            s.windows = titles;
+            s.none_shown = none_shown;
+        });
     }
 
     /// What the user did to the host windows.
@@ -281,8 +316,17 @@ impl Session<'_> {
                 self.input_check();
                 Vec::new()
             }
-            HostEvent::Miniaturized(id) => self.shell.order.on_host_minimize(id, true),
-            HostEvent::Deminiaturized(id) => self.shell.order.on_host_minimize(id, false),
+            HostEvent::Miniaturized(id) => {
+                let r = self.shell.order.on_host_minimize(id, true);
+                self.dock_windows();
+                r
+            }
+            HostEvent::Deminiaturized(id) => {
+                let r = self.shell.order.on_host_minimize(id, false);
+                self.dock_windows();
+                r
+            }
+            HostEvent::CloseAsked(id) => self.shell.order.on_host_close(id),
             HostEvent::SpaceChanged => {
                 self.input_check();
                 let active = self.shell.windows.active_space_ids();
@@ -353,6 +397,26 @@ impl Session<'_> {
             DockAction::FirewallRules => {}
             // A running session has nothing to resume (`run_suspend.rs`).
             DockAction::Resume => {}
+            // The app runs: its windows are minimized or closed.
+            DockAction::OpenAgain | DockAction::Reopen
+                if !self.shell.dock.state().app_exited && self.shell.dock.state().app_running =>
+            {
+                match self.shell.order.on_dock_reopen() {
+                    super::order::Reopen::Restore(id) => {
+                        self.events.record(
+                            "window",
+                            "restored from the Dock",
+                            &[("id", id as f64)],
+                        );
+                        self.shell.windows.raise(id);
+                    }
+                    super::order::Reopen::AskApp => {
+                        self.events.record("app", "reopen from the Dock", &[]);
+                        self.send(Request::AppReopen, Why::Other);
+                    }
+                }
+            }
+            DockAction::Reopen => {}
             DockAction::OpenAgain => {
                 if !self.relaunch_allowed {
                     self.events
@@ -591,7 +655,7 @@ impl Session<'_> {
                         }
                     })
                     .collect();
-                if state.app_exited {
+                if state.offers_open_again() {
                     entries.push(text::open_again(&state.app));
                 }
                 entries.push(text::restart_agent());
@@ -609,6 +673,7 @@ impl Session<'_> {
             ["dock-press", what] => {
                 let action = match *what {
                     "open-again" => DockAction::OpenAgain,
+                    "reopen" => DockAction::Reopen,
                     "restart-agent" => DockAction::RestartAgent,
                     "restart-guest" => DockAction::RestartGuest,
                     _ => return Err(text::control_request_unknown(args)),

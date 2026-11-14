@@ -198,13 +198,27 @@ pub fn agent_binary(layout: &Layout, opts: &Opts) -> Option<PathBuf> {
     if let Some(p) = &opts.agent {
         return Some(p.clone());
     }
-    let own = layout.agent_file(super::version::paddock_version());
+    let version = super::version::paddock_version();
+    let own = layout.agent_file(version);
+    let install = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf));
+    if !own.is_file() {
+        // The share copy carries the agent's identifier (`agent_sign.rs`):
+        // the agent that asks for Accessibility first in the golden must
+        // have it, so the TCC row that macOS writes names the identifier
+        // and not the hash of one build.
+        if let Some(dir) = &install {
+            if let Err(e) = layout.agent_share(dir, version) {
+                log::warn!("macvm: {e:#}");
+            }
+        }
+    }
     if own.is_file() {
         return Some(own);
     }
-    std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|d| d.join("paddock-guest")))
+    install
+        .map(|d| d.join("paddock-guest"))
         .filter(|p| p.is_file())
 }
 
@@ -734,7 +748,7 @@ pub fn terminal_ask(question: &str) -> Result<bool> {
 /// One setup at a time per host. The lock is tried for two seconds
 /// before the refusal: a process that forked while the last setup held
 /// the lock keeps it until its exec, for a moment.
-fn lock(layout: &Layout) -> Result<std::fs::File> {
+pub(crate) fn lock(layout: &Layout) -> Result<std::fs::File> {
     use std::os::fd::AsRawFd;
     crate::privfs::dir(&layout.root).with_context(|| text::cannot_make(&layout.root))?;
     let f = std::fs::OpenOptions::new()

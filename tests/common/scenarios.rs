@@ -273,6 +273,12 @@ pub fn agent_uses_shared_instance() -> bool {
     finish(one, RUN_END);
     finish(two, RUN_END);
     wait_for("the idle exit", WIDE, || !state.exists());
+    // The instance removes its state file just before it exits, so its
+    // process can live a moment longer on a loaded machine.
+    let t = std::time::Instant::now();
+    while paddock::state::alive(pid as u32) && t.elapsed() < WIDE {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     assert!(
         !paddock::state::alive(pid as u32),
         "the instance still runs:\n{}",

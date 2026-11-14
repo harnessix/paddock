@@ -32,6 +32,7 @@ pub(crate) mod mac;
 pub(crate) mod macvm;
 pub(crate) mod mail;
 pub(crate) mod monitor;
+pub(crate) mod net;
 pub(crate) mod pasture;
 pub(crate) mod rules;
 pub(crate) mod run;
@@ -504,6 +505,14 @@ pub(crate) enum Cmd {
     Timer {
         #[command(subcommand)]
         cmd: timer::TimerCmd,
+    },
+    /// The network of every subject: status, rules, the connection log,
+    /// the mode, why a connection is allowed or denied, and a check of
+    /// every rule source.
+    #[command(after_help = net::NET_HELP)]
+    Net {
+        #[command(subcommand)]
+        cmd: Option<net::NetCmd>,
     },
     /// What the monitoring found in the running sandboxes (tunnels, large
     /// uploads, new credential files), and which projects stay quiet.

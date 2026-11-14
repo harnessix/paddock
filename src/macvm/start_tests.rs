@@ -22,6 +22,7 @@ fn plan<'a>(start: Start, web: &'a Path, downloads: &'a Path) -> Plan<'a> {
         network: "ask",
         start,
         copy: None,
+        notice: None,
     }
 }
 
@@ -267,4 +268,40 @@ fn the_mac_script_matches_the_lines_it_greps() {
     ] {
         assert!(script.contains(kind), "the script does not wait for {kind}");
     }
+}
+
+/// The known issue of a profile is one start line, before the last one,
+/// and the ChatGPT profile carries the DeviceCheck issue in plain words.
+#[test]
+fn the_known_issue_of_the_profile_is_one_start_line() {
+    let web = PathBuf::from("/Users/demo/src/web");
+    let dl = PathBuf::from("/Users/demo/Library/downloads");
+    let p = crate::profile::builtin("chatgpt-desktop").unwrap();
+    let notice = guest_notice(Some(&p)).expect("the profile has a guest notice");
+    for part in [
+        "cannot send messages",
+        "DeviceCheck",
+        "1 second",
+        "https://chatgpt.com",
+        "56551",
+        "51667",
+    ] {
+        assert!(notice.contains(part), "{part}: {notice}");
+    }
+    let mut with = plan(Start::Warm, &web, &dl);
+    with.notice = Some(notice);
+    let lines = lines(&with);
+    let without = super::lines(&plan(Start::Warm, &web, &dl));
+    assert_eq!(lines.len(), without.len() + 1);
+    assert_eq!(lines.iter().filter(|l| l.as_str() == notice).count(), 1);
+    assert_eq!(lines[lines.len() - 2], notice);
+    assert_eq!(lines.last(), without.last());
+    // A profile without the field has no such line, and an empty text
+    // makes none either.
+    let codex = crate::profile::builtin("codex").unwrap();
+    assert_eq!(guest_notice(Some(&codex)), None);
+    assert_eq!(guest_notice(None), None);
+    let mut empty = plan(Start::Warm, &web, &dl);
+    empty.notice = Some("  ");
+    assert_eq!(super::lines(&empty), without);
 }

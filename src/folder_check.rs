@@ -284,8 +284,9 @@ pub struct Ctx {
     pub paddock: Vec<PathBuf>,
     /// Folders inside paddock's data that hold projects, with the depth a
     /// project has below them: worktrees (`worktrees/REPO/ID`), scratch
-    /// projects (`scratch/AGENT`) and the projects of `paddock doctor
-    /// --escape` (`doctor-runs/RUN/project` in the cache).
+    /// projects (`scratch/AGENT`), the projects of `paddock doctor
+    /// --escape` (`doctor-runs/RUN/project` in the cache) and the folders of
+    /// chat apps (`app-folders/NAME`).
     pub project_roots: Vec<(PathBuf, usize)>,
     /// Personal folders with another name (`~/.config/user-dirs.dirs`).
     pub user_dirs: Vec<PathBuf>,
@@ -337,6 +338,7 @@ impl Ctx {
             (env.paddock_data().join("worktrees"), 2),
             (crate::storage::scratch_root(env), 1),
             (crate::doctor::scratch_base(env), 2),
+            (env.paddock_data().join("app-folders"), 1),
         ] {
             project_roots.extend(spellings(&p).into_iter().map(|p| (p, depth)));
         }

@@ -14,7 +14,7 @@ mod mac_app;
 mod paths;
 pub use closure::{harness_closure, runtime_closure};
 pub use locate::{path_hint, Found, FoundBy};
-pub use mac_app::{MacApp, ProfileMacos};
+pub use mac_app::{MacApp, ProfileMacos, Unavailable};
 use paths::{canonical, is_shim};
 pub use paths::{install_root, is_system_path, HOME_BIN_DIRS};
 
@@ -150,6 +150,10 @@ pub struct AppProfile {
     /// open the folders they are given.
     #[serde(default)]
     pub open_roots: bool,
+    /// The app works with no workspace folder (a chat app). A start with
+    /// none gives it an empty private folder instead of a refusal.
+    #[serde(default)]
+    pub folders_optional: bool,
     pub macos: Option<MacApp>, // The app on macOS, run with Seatbelt.
 }
 

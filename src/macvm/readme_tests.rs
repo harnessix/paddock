@@ -38,7 +38,7 @@ const OPEN_MAC_CHECKS: &[&str] = &[
     "that the guest windows that an app stacks go apart in the guest within 3 s while their session windows stay where they are, each one visible and live (`macvm-session.sh stacked`)",
     "that a click on a session window after its guest window went apart reaches that guest window and makes it the key window (`macvm-session.sh click`)",
     "the memory and the start time that the room of the guest display costs (`macvm-session.sh room`)",
-    "that a guest window in full screen puts its session window in full screen with the guest display, and back (`macvm-session.sh fullscreen`)",
+    "that the green button and Ctrl-Cmd-F put the session window in full screen at the size of your screen, out of the guest's full screen, and back (`macvm-session.sh fullscreen`)",
     "that a guest link opens through the link helper and that a login callback on the host loopback reaches a guest server, and only that port (`macvm-session.sh login`)",
 ];
 

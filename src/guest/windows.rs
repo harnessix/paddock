@@ -272,6 +272,57 @@ impl Snapshot {
         raw: &[RawWindow],
         follow: &Follow,
         key: Option<u32>,
+        ax: impl FnMut(&RawWindow) -> AxInfo,
+    ) -> Snapshot {
+        Self::build_with(raw, &[], follow, key, ax)
+    }
+
+    /// [`Snapshot::build`] with the windows of the app that the window
+    /// server lists off screen, `hidden`. A window minimized in the guest
+    /// is off screen, but it still exists: it stays in the snapshot,
+    /// marked minimized and behind the windows on screen, so the host
+    /// window goes to the Dock and can bring it back. Any other window off
+    /// screen (a closed window that the app keeps, a window it never
+    /// showed) is left out, and so is every off-screen window when
+    /// Accessibility cannot tell (no permission).
+    pub fn build_with(
+        raw: &[RawWindow],
+        hidden: &[RawWindow],
+        follow: &Follow,
+        key: Option<u32>,
+        mut ax: impl FnMut(&RawWindow) -> AxInfo,
+    ) -> Snapshot {
+        let mut snap = Self::build_shown(raw, follow, key, &mut ax);
+        let app = follow.app_pids();
+        for w in hidden {
+            if !app.contains(&w.pid)
+                || snap.get(w.id).is_some()
+                || w.layer != 0
+                || w.bounds.w <= 1.0
+                || w.bounds.h <= 1.0
+            {
+                continue;
+            }
+            let info = ax(w);
+            if !info.minimized {
+                continue;
+            }
+            let app_name = w.bundle.clone().unwrap_or_else(|| w.owner.clone());
+            let level = level(w.layer, info.hint.as_deref());
+            if level != Level::Normal {
+                continue;
+            }
+            let mut win = window_of(w, app_name, level, None, info);
+            win.focused = false;
+            snap.windows.push(win);
+        }
+        snap
+    }
+
+    fn build_shown(
+        raw: &[RawWindow],
+        follow: &Follow,
+        key: Option<u32>,
         mut ax: impl FnMut(&RawWindow) -> AxInfo,
     ) -> Snapshot {
         let app = follow.app_pids();
@@ -297,29 +348,40 @@ impl Snapshot {
                     key,
                 ),
             };
-            windows.push(Window {
-                id: w.id,
-                pid: w.pid,
-                app: app_name,
-                title: info.title,
-                frame: w.bounds,
-                level,
-                parent,
-                minimized: info.minimized,
-                focused: info.focused,
-                resizable: info.resizable,
-                movable: info.movable,
-                title_bar: info.title_bar,
-                controls: info.controls,
-                radius: None,
-                full_screen: info.full_screen,
-            });
             if info.hint.is_none() {
                 no_element.push(w.id);
             }
+            windows.push(window_of(w, app_name, level, parent, info));
         }
         super::chrome::drop_drawn_parts(&mut windows, &no_element);
         Snapshot { windows }
+    }
+}
+
+/// The window of the report for one window of the window server.
+fn window_of(
+    w: &RawWindow,
+    app: String,
+    level: Level,
+    parent: Option<u32>,
+    info: AxInfo,
+) -> Window {
+    Window {
+        id: w.id,
+        pid: w.pid,
+        app,
+        title: info.title,
+        frame: w.bounds,
+        level,
+        parent,
+        minimized: info.minimized,
+        focused: info.focused,
+        resizable: info.resizable,
+        movable: info.movable,
+        title_bar: info.title_bar,
+        controls: info.controls,
+        radius: None,
+        full_screen: info.full_screen,
     }
 }
 

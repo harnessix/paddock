@@ -208,9 +208,11 @@ use crate::spec::GuiMode;
 use crate::spec::{Mount, MountKind, Network};
 
 /// Which route an app takes on macOS: the guest VM or Seatbelt.
+#[path = "app/chat.rs"]
+mod chat;
 #[path = "app/macroute.rs"]
 mod macroute;
-pub use macroute::{app_label, mac_route, MacRoute};
+pub use macroute::*;
 
 #[derive(Default)]
 pub struct AppOptions {
@@ -255,10 +257,7 @@ pub fn roots(env: &HostEnv, name: &str, cli: &[PathBuf]) -> Result<Vec<PathBuf>>
             .unwrap_or_default()
     };
     if raw.is_empty() {
-        bail!(
-            "no workspace folders for {name}. Name them: paddock app run {name} ~/src/project, \
-             or save them: paddock app install {name} ~/src/project"
-        );
+        return chat::folder(env, name).map(|dir| vec![dir]);
     }
     // The roots are resolved again at each start. A symlink on the way inside
     // a folder a sandbox can write (another root, a sandbox home) is refused:
@@ -335,15 +334,17 @@ pub fn app_args(profile: &Profile, roots: &[PathBuf], extra: &[String]) -> Vec<S
 
 pub fn run(env: &HostEnv, o: &AppOptions) -> Result<i32> {
     crate::storage::guard::before_run(env, o.roots.first().map(PathBuf::as_path), false)?;
-    if o.backend.as_deref() == Some(crate::macvm::host::BACKEND) {
-        return crate::macvm::host::run_app(env, o);
-    }
-    // macOS: the guest VM by default, else Seatbelt instead of bwrap,
-    // Wayland and D-Bus.
+    // macOS: Seatbelt instead of bwrap, Wayland and D-Bus, or the guest VM
+    // for an App Sandbox app and `--backend macvm` (app/macroute.rs).
     #[cfg(target_os = "macos")]
     return macroute::run_macos(env, o);
     #[cfg(not(target_os = "macos"))]
-    run_linux(env, o)
+    {
+        if o.backend.as_deref() == Some(crate::macvm::host::BACKEND) {
+            return crate::macvm::host::run_app(env, o);
+        }
+        run_linux(env, o)
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -741,13 +742,6 @@ pub use notes::{desktop_notice, start_error_note, worktree_action, worktree_note
 mod links;
 pub use links::{claim_links, inbound_serve, link_desktop_file, open, release_links, valid_link};
 
-/// Login callbacks to http://127.0.0.1:PORT. The app listens in the
-/// sandbox's own network namespace, which the host browser cannot reach. When
-/// `[apps.NAME] login_ports = true`, the helper in the sandbox reports the
-/// ports that the app listens on, and paddock on the host listens on the same
-/// ports on 127.0.0.1 only, and passes each connection through a Unix socket
-/// to the helper, which connects to the port inside. A port is open on the
-/// host only while the app listens on it.
 #[path = "app/ports.rs"]
 pub mod ports;
 

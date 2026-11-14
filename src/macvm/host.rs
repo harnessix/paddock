@@ -651,6 +651,7 @@ pub fn run_app_mode(env: &HostEnv, o: &crate::app::AppOptions, wait: Wait) -> Re
         copy: bundle
             .as_ref()
             .and_then(|b| super::start::copy_part(b, will_copy)),
+        notice: super::start::guest_notice(app_profile.as_ref()),
     };
     for line in super::start::lines(&plan) {
         eprintln!("{line}");

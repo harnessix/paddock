@@ -1,6 +1,10 @@
 //! Login callbacks to `http://127.0.0.1:PORT` for an app in a sandbox
-//! (`[apps.NAME] login_ports`). See the doc comment of `app::ports` in
-//! `app.rs` for what the two sides do.
+//! (`[apps.NAME] login_ports = true`). The app listens in the sandbox's own
+//! network namespace, which the host browser cannot reach. The helper in the
+//! sandbox reports the ports that the app listens on, and paddock on the host
+//! listens on the same ports on 127.0.0.1 only. It passes each connection
+//! through a Unix socket to the helper, which connects to the port inside. A
+//! port is open on the host only while the app listens on it.
 
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};

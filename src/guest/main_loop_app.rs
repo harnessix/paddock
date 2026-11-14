@@ -52,6 +52,20 @@ pub(super) fn save_app(p: &mut impl Platform, st: &State) {
 }
 
 impl<P: Platform> Session<'_, P> {
+    /// `app.reopen`: the reopen event to the app of the session, which
+    /// opens a window when it has none, as a click on its Dock icon.
+    pub(super) fn app_reopen(&mut self, req: u64) -> Reply {
+        let Some(pid) = self.st.follow.root.filter(|_| self.st.follow.app_alive()) else {
+            let app = self.st.app.clone().unwrap_or_default();
+            return Reply::error(req, ErrorCode::NoSuchApp, text::app_not_running(&app));
+        };
+        self.next_poll = std::time::Instant::now();
+        match self.p.reopen(pid) {
+            Ok(()) => Reply::ok(req),
+            Err((code, detail)) => Reply::error(req, code, detail),
+        }
+    }
+
     /// `app.copy`: the checks here, then the copy in a thread of its own, so
     /// the health timer and the window poll keep running through a copy that
     /// takes half a minute.

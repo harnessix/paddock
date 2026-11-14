@@ -329,6 +329,22 @@ pub fn load_for_start(profile: &Profile) -> (Grants, Option<String>) {
     }
 }
 
+/// The saved network word that the next start reads, and the warning of
+/// that read, without a change to any file (`load_for_start` can move an
+/// old history). `None`: no word saved, the start uses its default.
+pub fn next_start_network(profile: &Profile) -> (Option<String>, Option<String>) {
+    if let Some(line) = missing_after_save(profile) {
+        return (unavailable_policy().network, Some(line));
+    }
+    match load(profile) {
+        Ok(g) => (g.network, None),
+        Err(e) => (
+            unavailable_policy().network,
+            Some(text::grants_skipped(&format!("{e:#}"))),
+        ),
+    }
+}
+
 /// A policy that is gone although the profile saved one starts closed.
 /// A policy that is there marks the profile, also for older profiles.
 fn missing_after_save(profile: &Profile) -> Option<String> {
@@ -723,8 +739,10 @@ pub fn for_start(profile: &Profile, roots: &[shares::Root]) -> (Vec<shares::Root
     (merge_roots(roots, &g), g)
 }
 
-/// The network mode words that `paddock app network` sets.
-pub const NETWORK_MODES: [&str; 3] = ["ask", "allowlist", "none"];
+/// The network mode words that `paddock app network` sets. `egress` is the
+/// debug mode: every connection is allowed, also those of the guest system
+/// and of processes that the guest proxy cannot name. Deny rules still apply.
+pub const NETWORK_MODES: [&str; 4] = ["ask", "allowlist", "egress", "none"];
 
 #[cfg(test)]
 #[path = "grants_tests.rs"]

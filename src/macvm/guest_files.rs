@@ -19,6 +19,10 @@ pub const BINARY: &str = "paddock-guest";
 /// The file with the SHA-256 of the binary, next to it in the agent
 /// folder of the host (`packaging/macos/build-guest.sh` writes it).
 pub const BINARY_SHA256: &str = "paddock-guest.sha256";
+/// The SHA-256 of the install's binary that the share copy came from,
+/// in the share folder: the copy differs from it after the host signed it
+/// with the agent's identifier (`agent_sign.rs`).
+pub const SOURCE_SHA256: &str = "paddock-guest.source.sha256";
 /// The label of the launchd agent.
 pub const LABEL: &str = "dev.paddock.guest";
 /// The owner of the agent folder: the account that Setup Assistant makes

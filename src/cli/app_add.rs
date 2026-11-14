@@ -1,8 +1,9 @@
 //! `paddock app add PATH` and `paddock app remove NAME`: an app bundle of
 //! this Mac becomes an app profile of the macOS guest, and goes again.
 //! `--dry-run --json` is the precheck of the launcher's Add sheet: the
-//! bundle, the App Store refusal, the golden state and the space need as
-//! fields.
+//! bundle, the App Store refusal, the golden state, the space need and
+//! the routes as fields. An app without App Sandbox runs under Seatbelt,
+//! so it needs no golden and no space for a guest.
 
 use anyhow::{Context, Result};
 use paddock::env::HostEnv;
@@ -85,6 +86,10 @@ pub(crate) struct Precheck {
     dry_run: bool,
     /// True when the add wrote the profile.
     added: bool,
+    /// `backend`, `backend_saved` (false: a new app has no choice yet)
+    /// and `routes`, as in `paddock app list --json` (app-routes-v1).
+    #[serde(flatten)]
+    routes: paddock::app::Routes,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -110,6 +115,8 @@ pub(crate) struct Host {
     pub host_gib: Option<u32>,
     pub taken: Vec<String>,
     pub existing: Option<String>,
+    /// Whether the bundle uses App Sandbox (`codesign` on a Mac).
+    pub sandbox: paddock::backend::seatbelt::AppSandbox,
 }
 
 /// The precheck. Pure over `host` and the bundle on disk.
@@ -152,16 +159,31 @@ pub(crate) fn precheck(layout: &Layout, a: &AddArgs, host: &Host) -> Precheck {
             paddock::macvm::host_app::DEFAULT_MEMORY_MIB
         }
     };
+    let routes = paddock::app::routes(
+        bundle.as_ref().map_or(label, |b| b.display_name.as_str()),
+        &paddock::app::RouteFacts {
+            profile: bundle.is_some(),
+            sandbox: host.sandbox.clone(),
+            version: bundle.as_ref().map(|b| b.version.clone()),
+            ..Default::default()
+        },
+    );
+    // Only the guest needs the golden, its clone and the copy of the app.
+    let guest = routes.backend == paddock::app::MacRoute::Guest.backend();
     let golden = match GoldenView::read(layout) {
         GoldenView::Missing => "missing".to_string(),
         GoldenView::Unreadable(_) => "unreadable".to_string(),
         GoldenView::Unsealed(m) => m.state.name().to_string(),
         GoldenView::Sealed { .. } => "sealed".to_string(),
     };
-    if golden != "sealed" {
+    if guest && golden != "sealed" {
         refuse("no_golden", text::add_no_golden());
     }
-    let need = paddock::macvm::session::CLONE_NEEDS + bundle.as_ref().map_or(0, |b| b.bytes);
+    let need = if guest {
+        paddock::macvm::session::CLONE_NEEDS + bundle.as_ref().map_or(0, |b| b.bytes)
+    } else {
+        0
+    };
     let space_ok = host.free >= need;
     if !space_ok {
         refuse("low_space", text::add_low_space(need, host.free));
@@ -194,6 +216,7 @@ pub(crate) fn precheck(layout: &Layout, a: &AddArgs, host: &Host) -> Precheck {
         ok,
         dry_run: a.dry_run,
         added: false,
+        routes,
     }
 }
 
@@ -214,7 +237,7 @@ fn existing_for(env: &HostEnv, path: &Path) -> Option<String> {
 /// Set or remove keys of `[apps.NAME]` in the user configuration, keeping
 /// the rest of the file. A `None` value removes the key; a table left
 /// empty goes.
-fn edit_app(env: &HostEnv, name: &str, keys: &[(&str, Option<String>)]) -> Result<()> {
+pub(crate) fn edit_app(env: &HostEnv, name: &str, keys: &[(&str, Option<String>)]) -> Result<()> {
     let file = config_file(env);
     let existing = std::fs::read_to_string(&file).unwrap_or_default();
     let mut doc: toml_edit::DocumentMut =
@@ -258,6 +281,11 @@ fn host_of(env: &HostEnv, path: &Path) -> Host {
         existing: existing_for(
             env,
             &std::path::absolute(path).unwrap_or(path.to_path_buf()),
+        ),
+        sandbox: paddock::backend::seatbelt::app_sandbox_of(
+            Ok(path.to_path_buf()),
+            false,
+            paddock::app::system_reader,
         ),
     }
 }

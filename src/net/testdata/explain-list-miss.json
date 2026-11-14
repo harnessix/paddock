@@ -1,0 +1,33 @@
+{
+  "v": 2,
+  "subject": {
+    "kind": "app",
+    "name": "sample-notes",
+    "id": "app:sample-notes"
+  },
+  "host": "other.example.com",
+  "port": 443,
+  "process": "com.example.notes",
+  "mode": "allowlist",
+  "mode_source": "default",
+  "decision": "deny",
+  "step": "list",
+  "rule": "mode:not-listed",
+  "steps": [
+    {
+      "step": "guard",
+      "result": "pass",
+      "detail": "a host name. The proxy also refuses plain HTTP and an SNI that differs from the host"
+    },
+    {
+      "step": "mode",
+      "result": "pass",
+      "detail": "allowlist"
+    },
+    {
+      "step": "list",
+      "result": "deny",
+      "detail": "not on the list"
+    }
+  ]
+}

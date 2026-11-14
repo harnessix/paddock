@@ -1,5 +1,7 @@
 #[path = "app_add.rs"]
 mod app_add;
+#[path = "app_backend.rs"]
+mod app_backend;
 #[path = "app_list.rs"]
 mod app_list;
 use anyhow::{bail, Result};
@@ -85,6 +87,18 @@ pub(crate) enum AppCmd {
     /// Remove an app profile of the macOS guest: its copy, its saved state
     /// and its launcher; the data disk goes to the trash unless --delete-data.
     Remove(app_add::RemoveArgs),
+    /// macOS: the route of an app, Seatbelt or paddock's macOS guest.
+    /// Without a route: show the routes. seatbelt or macvm saves your
+    /// choice ([apps.NAME] backend); auto removes it, so paddock picks the
+    /// route from the app bundle. A route that does not work for the app
+    /// is refused with the reason.
+    Backend {
+        name: String,
+        /// seatbelt, macvm or auto.
+        route: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// List the app profiles, whether each is installed, and its folders.
     List {
         #[arg(long)]
@@ -98,7 +112,7 @@ pub(crate) enum AppCmd {
         inst: super::app_guest::Instance,
     },
     /// End a session in the macOS guest VM: the app quits, the state is
-    /// saved, the VM stops.
+    /// saved, the VM stops. An app under Seatbelt quits, every run of it.
     Stop {
         name: String,
         #[command(flatten)]
@@ -384,6 +398,17 @@ pub(crate) fn app_cmd(env: &HostEnv, cmd: AppCmd) -> Result<i32> {
         AppCmd::Stop { name, inst, wait } => {
             let wait = std::time::Duration::from_secs(wait);
             let shown = paddock::macvm::instance::label(&name, inst.n());
+            // The Seatbelt runs of the app (app/sbxstate.rs), then the guest.
+            let runs = paddock::app::sbxstate::runs_here(env, &name);
+            if inst.n() == paddock::macvm::instance::FIRST && !runs.is_empty() {
+                use paddock::app::sbxstate;
+                let s = sbxstate::stop(env, &name, &runs, wait, &sbxstate::System);
+                println!("{}", sbxstate::stopped_line(&shown, &s));
+                if paddock::macvm::host::stop(env, &name, inst.n(), wait)? {
+                    println!("{shown} stopped in the macOS guest");
+                }
+                return Ok(0);
+            }
             if paddock::macvm::host::stop(env, &name, inst.n(), wait)? {
                 println!("{shown} stopped");
                 Ok(0)
@@ -413,9 +438,12 @@ pub(crate) fn app_cmd(env: &HostEnv, cmd: AppCmd) -> Result<i32> {
         }
         AppCmd::Backups { name, inst } => super::app_guest::backups_cmd(env, &name, inst.n()),
         AppCmd::Grants(cmd) => super::grants::run(env, cmd),
-        AppCmd::Rules { name, cmd } => super::rules::rules(env, &name, cmd),
+        // The old names of `paddock net rules|log app:NAME`.
+        AppCmd::Rules { name, cmd } => {
+            super::net::rules(env, &paddock::net::Subject::app(&name), cmd)
+        }
         AppCmd::Connections { name, limit, json } => {
-            super::rules::connections(env, &name, limit, json)
+            super::net::log(env, &paddock::net::Subject::app(&name), limit, json)
         }
         AppCmd::Log {
             name,
@@ -440,6 +468,9 @@ pub(crate) fn app_cmd(env: &HostEnv, cmd: AppCmd) -> Result<i32> {
             paddock::macvm::logs::cmd(env, &name, which, follow)
         }
         AppCmd::List { json } => app_list::list(env, json),
+        AppCmd::Backend { name, route, json } => {
+            app_backend::cmd(env, &name, route.as_deref(), json)
+        }
         AppCmd::Add(a) => app_add::add(env, a),
         AppCmd::Remove(a) => app_add::remove(env, a),
     }

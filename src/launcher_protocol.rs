@@ -22,6 +22,23 @@
 //! - `app-list-v1`: `paddock app list --json` prints `{"v":1,"profiles":[...]}`.
 //!   The list can be incomplete: the output has no `profiles_complete`
 //!   field, so the feature `app-list-v1-completeness` is not listed.
+//! - `app-routes-v1`: each profile of `paddock app list --json`, the
+//!   object of `paddock app status --json` and the precheck of `paddock
+//!   app add PATH --dry-run --json` have `backend` (`seatbelt` or `macvm`,
+//!   the route of the next start), `backend_saved` (the user chose it with
+//!   `paddock app backend NAME ROUTE`) and `routes`: both routes, each
+//!   with `backend`, `available`, `default`, `reason` and `issue`. A route
+//!   that is not available is refused by `paddock app run` and `paddock
+//!   app backend` with its reason. The shape is `app-routes.json`.
+//!   When `backend` is `seatbelt`, the status of `app status --json` and
+//!   the `status` of each profile of `app list --json` come from the
+//!   Seatbelt runs of the app (`paddock ps`): `state` is `running` (with
+//!   `pid`, `uptime_s`, `started` and `runs`) or `stopped`, and the facts
+//!   of the guest `next_start`, `golden`, `host` and `data` are null. The
+//!   shape is `app-status-seatbelt.json`. `paddock app stop NAME` ends
+//!   every Seatbelt run of the app, and the `session` lines of a Seatbelt
+//!   run have `"backend":"seatbelt"`: `running` at the start, `stopped`
+//!   or `error` at the end.
 //! - `events-v1`: `paddock events --follow --json` prints lines of the
 //!   schema `eventstream::schema` with `"v":1`, and the `stream` kind with
 //!   `started` and `lost`.
@@ -73,6 +90,7 @@ pub const MAX_REPLY: usize = 1024;
 /// The features of a build with app mode, in sorted order.
 pub const MAC_FEATURES: &[&str] = &[
     "app-list-v1",
+    "app-routes-v1",
     "approvals-v1",
     "backup-files-v1",
     "board-loft-v1",

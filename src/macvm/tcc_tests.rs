@@ -365,3 +365,24 @@ fn photos_goes_into_the_users_database() {
     assert_eq!(service_row(&p, ACCESSIBILITY), None);
     no_side_files(&p);
 }
+
+/// The requirement of one build, for the repair tests of `tcc_pin.rs`.
+pub(crate) const CDHASH_REQ_PUB: &[u8] = CDHASH_REQ;
+
+/// A database with one row of the agent for `service`.
+pub(crate) fn db_with(dir: &Path, service: &str, value: i64, csreq: Option<&[u8]>) -> PathBuf {
+    let p = db(dir, false, None);
+    let c = Connection::open(&p).unwrap();
+    c.execute(
+        "INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags) VALUES (?1, ?2, 1, ?3, 4, 1, ?4, 0)",
+        params![service, CLIENT, value, csreq],
+    )
+    .unwrap();
+    c.close().unwrap();
+    p
+}
+
+/// The value and the requirement of the agent's row for `service`.
+pub(crate) fn service_csreq(p: &Path, service: &str) -> Option<(i64, Option<Vec<u8>>)> {
+    service_row(p, service)
+}

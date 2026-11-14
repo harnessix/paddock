@@ -69,6 +69,7 @@ pub fn event(app: &str, home: &str, state: SessionState, phase: Option<&str>, te
         state,
         phase: phase.map(str::to_string),
         text: text.to_string(),
+        backend: None,
     })
 }
 

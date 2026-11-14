@@ -445,3 +445,98 @@ fn tack_passwd_lookups_and_protect_status_on_macos() {
         "{l}"
     );
 }
+
+/// A fake Chromium-like app under the app policy of Seatbelt: it makes its
+/// singleton folder in MAC_CHROMIUM_TMPDIR, as Chromium does with
+/// `mkdtemp`, and listens on `SingletonSocket` there. The per-user temp
+/// folder of the system, where Chromium goes without the variable, is
+/// denied: that is why ChatGPT exited with 21.
+#[test]
+fn a_chromium_app_makes_its_singleton_folder_in_mac_chromium_tmpdir() {
+    // SAFETY: getuid and getgid cannot fail.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    let t = tempfile::tempdir().unwrap();
+    let base = real(t.path());
+    let env = HostEnv::from_parts(
+        base.join("home"),
+        "demo".into(),
+        uid,
+        gid,
+        Default::default(),
+    );
+    let project = base.join("project");
+    let home_src = base.join("sbhome");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&home_src).unwrap();
+    let id = format!("chromium-fake-{}", std::process::id());
+    let mut spec = SandboxSpec::new(
+        id.clone(),
+        "chromium-fake",
+        &project,
+        home_src.clone(),
+        &env.home,
+        uid,
+        gid,
+        "demo",
+    );
+    spec.network = Network::None;
+    let tmp = home_src.join(".paddock-tmp").join(&id);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let bundle = base.join("Fake.app");
+    std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+    let exe = bundle.join("Contents/MacOS/Fake");
+    std::fs::write(
+        &exe,
+        r#"#!/bin/sh
+d=$(/usr/bin/mktemp -d "${MAC_CHROMIUM_TMPDIR:-$(/usr/bin/getconf DARWIN_USER_TEMP_DIR)}/.org.chromium.Chromium.XXXXXX") || exit 21
+/usr/bin/nc -U -l "$d/SingletonSocket" &
+p=$!
+i=0
+while [ $i -lt 50 ]; do
+  if [ -S "$d/SingletonSocket" ]; then kill $p; echo "$d"; exit 0; fi
+  sleep 0.1
+  i=$((i+1))
+done
+kill $p
+exit 22
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+
+    let (mut pol, _) = policy(&spec, &bundle, &tmp, Net::None).unwrap();
+    let (link, warn) = chromium_tmp(&env, &spec, &tmp, &mut pol).unwrap();
+    assert_eq!(warn, None);
+    let sb = base.join("p.sb");
+    std::fs::write(&sb, crate::seatbelt::render(&pol).unwrap()).unwrap();
+    let start = |chromium: Option<&Path>| {
+        Command::new(SANDBOX_EXEC)
+            .arg("-f")
+            .arg(&sb)
+            .arg(&exe)
+            .env_clear()
+            .envs(app_env(&env, &spec, &tmp, chromium, None))
+            .current_dir(&project)
+            .output()
+            .unwrap()
+    };
+
+    let out = start(Some(&link));
+    let made = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let result = (out.status.code(), made.clone());
+    crate::sockpath::remove_run_sockets(&env.paddock_run(), uid, &id);
+    assert_eq!(
+        result.0,
+        Some(0),
+        "{made} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(made.starts_with(&link.display().to_string()), "{made}");
+    // The folder is in the run's TMPDIR, behind the short link.
+    let name = Path::new(&made).file_name().unwrap();
+    assert!(tmp.join("chromium").join(name).is_dir(), "{made}");
+
+    // Without the variable: the per-user temp folder, which Seatbelt denies.
+    let out = start(None);
+    assert_eq!(out.status.code(), Some(21));
+}

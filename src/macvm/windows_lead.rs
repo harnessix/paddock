@@ -222,11 +222,9 @@ pub fn place_view(w: &SessionWindow) {
         .contentView()
         .map(|c| c.frame().size.height)
         .unwrap_or_else(|| w.frame().size.height);
-    let (x, y) = if iv.full_screen.get() {
-        crop::full_screen_origin(iv.display, h)
-    } else {
-        crop::view_origin_at(iv.guest.get(), h, iv.display)
-    };
+    // In full screen too the guest window sits at the top left: the
+    // session sized it to the screen (`order::fit_to_screen`).
+    let (x, y) = crop::view_origin_at(iv.guest.get(), h, iv.display);
     view.setFrameOrigin(NSPoint::new(x, y));
 }
 
@@ -241,6 +239,9 @@ impl HostWindows {
         };
         w.ivars().guest.set(frame);
         if w.ivars().full_screen.get() || w.styleMask().contains(NSWindowStyleMask::FullScreen) {
+            // The host window keeps the screen: only the view follows.
+            place_view(w);
+            super::windows_cover::repaint(w);
             return;
         }
         w.setFrame_display(ns_rect(crop::host_frame(host, self.screens())), true);
@@ -305,6 +306,19 @@ impl HostWindows {
             radius,
             w.styleMask().contains(NSWindowStyleMask::FullScreen),
         ))
+    }
+
+    /// The host screen that shows the window of `id`, in points: the main
+    /// screen when AppKit names none.
+    pub fn screen_of(&self, id: u32) -> Rect {
+        self.windows
+            .get(&id)
+            .and_then(|w| w.screen())
+            .map(|s| {
+                let f = s.frame();
+                Rect::new(f.origin.x, f.origin.y, f.size.width, f.size.height)
+            })
+            .unwrap_or_else(|| self.screens().main())
     }
 
     /// The level and parent of `id` for [`lead::rule`].

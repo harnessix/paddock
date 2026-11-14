@@ -80,3 +80,19 @@ fn the_short_folders_fit_every_name_for_any_run_and_id() {
         short_dir(top, &deep, &"y".repeat(200), MACOS_MAX)
     );
 }
+
+/// The hashed folder of `host_socket_room` leaves Chromium room for its
+/// socket two levels below `MAC_CHROMIUM_TMPDIR`, whatever the run id.
+#[test]
+fn the_hashed_folder_is_short_for_any_id() {
+    let top = Path::new("/tmp/paddock-501");
+    let run = Path::new("/Users/demo/Library/Caches/paddock/run");
+    let long = "chatgpt-desktop-averyveryverylongprojectname-abcdef";
+    let d = hashed_dir(top, run, long);
+    assert_eq!(d.as_os_str().len(), 42, "{}", d.display());
+    assert_eq!(d, hashed_dir(top, run, long));
+    assert_ne!(d, hashed_dir(top, run, "other"));
+    let link = d.join("ct");
+    let socket = link.join(".org.chromium.Chromium.XXXXXX/SingletonSocket");
+    assert!(fits(&socket, MACOS_MAX), "{}", socket.display());
+}

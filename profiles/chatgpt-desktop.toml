@@ -14,15 +14,23 @@ paths = ["/usr/lib/chatgpt/ChatGPT", "/opt/ChatGPT/ChatGPT"]
 # the host keyring.
 args = ["--ozone-platform=wayland", "--no-sandbox", "--password-store=gnome-libsecret"]
 
+# Codex in the app runs each command in a sandbox of its own (sandbox-exec
+# on macOS). That sandbox cannot nest inside paddock's sandbox, so only the
+# app's "Full Access" mode runs commands here: paddock is the boundary. The
+# user chooses the mode in the app; paddock does not set it.
+
 [app]
 display_name = "ChatGPT"
+# A chat app: it starts without a workspace folder.
+folders_optional = true
 icon = "chatgpt"
 schemes = ["codex"]
 
-# On macOS the ChatGPT app uses Apple's App Sandbox, which cannot run inside
-# Seatbelt, so `--backend seatbelt` refuses it: Apple already confines it.
-# The macOS guest route runs it unchanged, under Apple's own sandbox inside
-# the guest, and that route is the default on macOS.
+# On macOS the entitlements of the bundle decide the route. This build of
+# ChatGPT (bundle id com.openai.codex) does not use Apple's App Sandbox, so
+# it runs under Seatbelt on the Mac. The guest route is locked below.
+# app_sandbox = true answers only when paddock cannot read the bundle:
+# older builds used App Sandbox.
 # An App Store copy of the app carries Contents/_MASReceipt. The guest has
 # no Apple ID, so `paddock app run` refuses such a bundle with one line and
 # says to install the vendor's download into /Applications instead.
@@ -46,6 +54,17 @@ seed_hosts = [
   "api.apple-cloudkit.com",
   "ocsp2.apple.com",
 ]
+# The known issue that `paddock app run` prints once at each start in the
+# guest. openai/codex issues 56551 and 51667.
+guest_notice = "Known issue: the ChatGPT desktop app cannot send messages in any macOS virtual machine, also in paddock's guest. Before it sends a message, the app waits 1 second for a token from Apple DeviceCheck, and a virtual machine needs about 1.4 to 1.6 seconds to make one. To chat, use https://chatgpt.com in your browser. See openai/codex issues 56551 and 51667."
+
+# The guest route does not work for ChatGPT: paddock refuses it with this
+# reason. A later paddock or profile removes the lock, or limits it with
+# app_versions once a fixed version of the app exists.
+[[app.macos.unavailable]]
+backend = "macvm"
+reason = "ChatGPT waits only 1 second for an Apple DeviceCheck token, and a macOS VM needs about 1.5 seconds, so no message can be sent"
+issue = "https://github.com/openai/codex/issues/56551"
 
 # OpenAI documents no telemetry setting for the desktop app.
 # https://help.openai.com/en/articles/7730893-data-controls-faq

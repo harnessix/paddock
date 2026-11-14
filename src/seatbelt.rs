@@ -332,6 +332,10 @@ const APP_BASE: &[(&str, &str)] = &[
         "Chromium registers its own service ports",
     ),
     (
+        "(allow lsopen)",
+        "open a link in the browser or another app through Launch Services, outside the sandbox (a sign-in page)",
+    ),
+    (
         "(allow iokit-open)",
         "graphics and power drivers (IOSurface, GPU)",
     ),

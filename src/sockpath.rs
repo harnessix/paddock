@@ -127,6 +127,51 @@ pub fn host_socket(run: &Path, uid: u32, id: &str, name: &str) -> Result<PathBuf
     Ok(path)
 }
 
+/// `name` in a folder of run `id` that leaves `room` bytes after the path
+/// of `name` for paths that a program makes below it: the socket folder of
+/// the run when it has the room, else the hashed folder `top/<hash of
+/// run>/<hash of id>` (42 bytes on macOS). Chromium makes its socket two
+/// levels below `MAC_CHROMIUM_TMPDIR`. [`remove_run_sockets`] removes both
+/// folders. On Linux this is [`host_socket`].
+pub fn host_socket_room(
+    run: &Path,
+    uid: u32,
+    id: &str,
+    name: &str,
+    room: usize,
+) -> Result<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let plain = socket_dir(run, uid, id).join(name);
+        if id.is_empty() || fits(&plain, MACOS_MAX.saturating_sub(room)) {
+            return host_socket(run, uid, id, name);
+        }
+        let dir = hashed_dir(&top(uid), run, id);
+        private_dir(&dir)?;
+        for d in dir.ancestors().skip(1) {
+            if !d.starts_with(top(uid)) {
+                break;
+            }
+            private_dir(d)?;
+        }
+        let path = dir.join(name);
+        check(&path)?;
+        Ok(path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = room;
+        host_socket(run, uid, id, name)
+    }
+}
+
+/// The hashed short folder of run `id` under `top`, whatever the length
+/// of `id`: `top/<hash of run>/<hash of id>`.
+pub fn hashed_dir(top: &Path, run: &Path, id: &str) -> PathBuf {
+    top.join(hex8(run.as_os_str().as_encoded_bytes()))
+        .join(hex16(id.as_bytes()))
+}
+
 /// `/tmp/paddock-<uid>`: the top of the short socket folders on macOS.
 #[cfg(target_os = "macos")]
 fn top(uid: u32) -> PathBuf {
@@ -181,9 +226,10 @@ fn private_dir(path: &Path) -> Result<()> {
 pub fn remove_run_sockets(run: &Path, uid: u32, id: &str) {
     #[cfg(target_os = "macos")]
     {
-        let _ = run;
         if !id.is_empty() {
             let _ = std::fs::remove_dir_all(socket_dir(run, uid, id));
+            // The folder of host_socket_room, when the run needed it.
+            let _ = std::fs::remove_dir_all(hashed_dir(&top(uid), run, id));
         }
     }
     #[cfg(not(target_os = "macos"))]

@@ -23,12 +23,14 @@ pub(crate) enum GrantsCmd {
     },
     /// The network mode of an app of paddock's macOS guest: ask (each new
     /// host asks you), allowlist (only the hosts of the profile and
-    /// [network] allow) or none. Saved for the next start, and live while
+    /// [network] allow), egress (debug: every host is allowed, also the
+    /// connections of the guest system; deny rules still apply) or none.
+    /// Saved for the next start, and live while
     /// the app runs. none closes the open connections. A save that fails
     /// is handled as for share.
     Network {
         name: String,
-        #[arg(value_parser = ["ask", "allowlist", "none"])]
+        #[arg(value_parser = ["ask", "allowlist", "egress", "none"])]
         mode: String,
         #[arg(long)]
         json: bool,
@@ -119,7 +121,10 @@ pub(crate) fn run(env: &HostEnv, cmd: GrantsCmd) -> Result<i32> {
             ShareCmd::List { json } => grants_cli::share_list(env, &name, json),
             ShareCmd::Keep { path, json } => grants_cli::share_keep(env, &name, &path, json),
         },
-        GrantsCmd::Network { name, mode, json } => grants_cli::network(env, &name, &mode, json),
+        // The old name of `paddock net mode app:NAME MODE`.
+        GrantsCmd::Network { name, mode, json } => {
+            super::net::mode_cmd(env, &paddock::net::Subject::app(&name), Some(&mode), json)
+        }
         GrantsCmd::Clipboard {
             name,
             to_app,

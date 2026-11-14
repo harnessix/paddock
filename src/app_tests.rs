@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "app_route_tests.rs"]
+mod route;
+
 #[test]
 fn notification_text_that_starts_with_a_dash_is_never_an_argument() {
     use std::os::unix::fs::PermissionsExt;
@@ -105,7 +108,7 @@ fn repo(dir: &std::path::Path) {
     git(dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
 }
 
-fn test_env(t: &std::path::Path) -> HostEnv {
+pub(super) fn test_env(t: &std::path::Path) -> HostEnv {
     HostEnv::from_parts(
         t.join("home"),
         "demo".into(),
@@ -456,75 +459,6 @@ fn bwrap_app_extra_folders_are_protected_like_the_first() {
     assert_eq!(kind(b.join(".git/hooks")), Some(MountKind::Ro));
 }
 
-/// `--backend auto` on macOS picks the guest once the golden is sealed,
-/// and `--backend seatbelt` keeps the old route.
-#[test]
-fn backend_auto_cases() {
-    use crate::macvm::golden::State;
-    // No golden: the refusal that names the one-time setup and its
-    // command.
-    let e = mac_route(None, "ChatGPT", None).unwrap_err().to_string();
-    assert!(e.contains("paddock macvm setup"), "{e}");
-    assert!(e.contains("ChatGPT runs in paddock's macOS guest"), "{e}");
-    assert!(
-        e.contains("15 GB download") && e.contains("25 GB on disk"),
-        "{e}"
-    );
-    assert!(e.contains("30 minutes"), "{e}");
-    assert_eq!(
-        mac_route(Some("auto"), "ChatGPT", None)
-            .unwrap_err()
-            .to_string(),
-        e
-    );
-
-    // A golden that is not sealed: the setup stopped half way.
-    for half in State::ALL.into_iter().filter(|s| *s != State::Sealed) {
-        let e = mac_route(None, "ChatGPT", Some(half))
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains("did not finish"), "{half:?}: {e}");
-        assert!(e.contains("paddock macvm setup"), "{half:?}: {e}");
-    }
-
-    // Sealed: the guest, with and without the flag.
-    for asked in [None, Some("auto"), Some("macvm")] {
-        assert_eq!(
-            mac_route(asked, "ChatGPT", Some(State::Sealed)).unwrap(),
-            MacRoute::Guest,
-            "{asked:?}"
-        );
-    }
-    // --backend macvm does not need a sealed golden here: the route
-    // itself prints the setup line.
-    assert_eq!(
-        mac_route(Some("macvm"), "ChatGPT", None).unwrap(),
-        MacRoute::Guest
-    );
-
-    // --backend seatbelt stays on Seatbelt whatever the golden is.
-    for golden in [None, Some(State::Sealed)] {
-        assert_eq!(
-            mac_route(Some("seatbelt"), "ChatGPT", golden).unwrap(),
-            MacRoute::Seatbelt
-        );
-    }
-    // A Linux backend goes to the Seatbelt route, which refuses it by name.
-    for b in ["bwrap", "docker", "podman", "srt"] {
-        assert_eq!(
-            mac_route(Some(b), "ChatGPT", Some(State::Sealed)).unwrap(),
-            MacRoute::Seatbelt,
-            "{b}"
-        );
-    }
-
-    // The label of the refusal comes from the profile's display name.
-    let p = crate::profile::builtin("chatgpt-desktop").unwrap();
-    assert_eq!(app_label(&p), "ChatGPT");
-    let vscode = crate::profile::builtin("vscode").unwrap();
-    assert_eq!(app_label(&vscode), "Visual Studio Code");
-}
-
 /// The profile slug of a bundle dropped on the drag target.
 #[test]
 fn slug_cases() {
@@ -586,6 +520,7 @@ fn start_lines_per_start_kind() {
         network: "ask",
         start: s,
         copy: Some(("ChatGPT", 20)),
+        notice: None,
     };
     let cases = [
         (Start::Fresh, 60, "the first start of this profile"),

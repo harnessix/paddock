@@ -1,0 +1,48 @@
+{
+  "name": "chatgpt-desktop",
+  "state": "running",
+  "pid": 4242,
+  "uptime_s": 600,
+  "started": 1793966400,
+  "runs": [
+    {
+      "id": "chatgpt-desktop-demo",
+      "pid": 4242,
+      "host_pid": 4240,
+      "started": 1793966400,
+      "project": "/Users/demo/src/demo",
+      "network": "localhost"
+    }
+  ],
+  "next_start": null,
+  "golden": null,
+  "host": null,
+  "data": null,
+  "network": {
+    "mode": "localhost"
+  },
+  "shares": [
+    {
+      "path": "/Users/demo/src/demo",
+      "writable": true
+    }
+  ],
+  "backend": "seatbelt",
+  "backend_saved": false,
+  "routes": [
+    {
+      "backend": "seatbelt",
+      "available": true,
+      "default": true,
+      "reason": null,
+      "issue": null
+    },
+    {
+      "backend": "macvm",
+      "available": false,
+      "default": false,
+      "reason": "ChatGPT waits only 1 second for an Apple DeviceCheck token, and a macOS VM needs about 1.5 seconds, so no message can be sent",
+      "issue": "https://github.com/openai/codex/issues/56551"
+    }
+  ]
+}

@@ -55,6 +55,8 @@ pub struct ProfileView {
     /// The files of the profile that are not at their mode (checklist
     /// item 5, `security::mode_issues`).
     pub modes: Vec<String>,
+    /// The permissions of the guest agent that the last session reported.
+    pub permissions: Option<crate::macvm::permissions::Permissions>,
 }
 
 impl ProfileView {
@@ -94,6 +96,7 @@ impl View {
                         .find(|(_, s)| s.app == *a && s.home == *h)
                         .map(|(_, s)| s.pid),
                     modes: security::mode_issues(&profile),
+                    permissions: crate::macvm::permissions::read(&profile),
                 }
             })
             .collect();
@@ -109,6 +112,37 @@ impl View {
             free: golden::free_bytes(&layout.root, env.var("PADDOCK_MACVM_FAKE_FREE")).unwrap_or(0),
             prev: golden::prev_state(&layout),
         }
+    }
+}
+
+/// The permissions of the guest agent in each profile that reported them:
+/// one ok line, or one warn line per profile that lacks one.
+fn permission_lines(profiles: &[ProfileView]) -> Vec<String> {
+    let known: Vec<_> = profiles
+        .iter()
+        .filter_map(|p| p.permissions.map(|x| (p, x)))
+        .collect();
+    if known.is_empty() {
+        return Vec::new();
+    }
+    let lacking: Vec<String> = known
+        .iter()
+        .filter(|(_, x)| !x.complete())
+        .map(|(p, x)| {
+            let app = p.name.split('/').next().unwrap_or(&p.name);
+            format!(
+                "  warn     permissions of {}: {}", // not user text
+                p.name,
+                crate::macvm::text::permissions_row(&x.missing(), app)
+            )
+        })
+        .collect();
+    if lacking.is_empty() {
+        vec![
+            "  ok       permissions: the guest agent has Accessibility and Screen Recording".into(),
+        ]
+    } else {
+        lacking
     }
 }
 
@@ -216,6 +250,7 @@ pub fn lines(v: &View) -> Vec<String> {
             .iter()
             .flat_map(|p| p.modes.iter().map(move |m| format!("{} {m}", p.name)))
             .collect();
+        out.extend(permission_lines(&v.profiles));
         if wrong.is_empty() {
             out.push(
                 "  ok       profile modes: folders 0700, disks, saved states and backups 0600"
@@ -314,6 +349,7 @@ mod tests {
                     when: Some("2000-01-04".into()),
                     running: None,
                     modes: vec![],
+                    permissions: None,
                 },
                 ProfileView {
                     name: "sample-editor/default".into(),
@@ -322,6 +358,7 @@ mod tests {
                     when: Some("2000-01-03".into()),
                     running: None,
                     modes: vec![],
+                    permissions: None,
                 },
             ],
             sessions: vec![],
@@ -358,6 +395,7 @@ mod tests {
             when: None,
             running: None,
             modes: vec![],
+            permissions: None,
         };
         v.profiles.push(ProfileView {
             name: "y/default".into(),
@@ -366,6 +404,7 @@ mod tests {
             when: None,
             running: None,
             modes: vec![],
+            permissions: None,
         });
         let l = lines(&v);
         assert!(
@@ -507,5 +546,25 @@ mod tests {
                 .any(|x| x.contains("golden.prev macOS 50.2 (99B102)") && x.contains("paddock gc")),
             "{l:?}"
         );
+    }
+
+    #[test]
+    fn the_permissions_of_the_agent_show_per_profile() {
+        use crate::macvm::permissions::Permissions;
+        let mut v = view(sealed("50.2"));
+        let l = lines(&v);
+        assert!(!l.iter().any(|x| x.contains("permissions")), "{l:?}");
+        v.profiles[0].permissions = Some(Permissions {
+            accessibility: true,
+            screen_recording: true,
+            t: 1,
+        });
+        let l = lines(&v);
+        assert!(l.iter().any(|x| x
+            == "  ok       permissions: the guest agent has Accessibility and Screen Recording"));
+        v.profiles[1].permissions = Some(Permissions::default());
+        let l = lines(&v);
+        assert!(l.iter().any(|x| x.starts_with("  warn     permissions of sample-editor/default: no Accessibility, no Screen Recording: run `paddock macvm permissions --repair sample-editor`")), "{l:?}");
+        assert!(!l.iter().any(|x| x.starts_with("  ok       permissions")));
     }
 }

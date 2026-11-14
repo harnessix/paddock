@@ -358,10 +358,17 @@ impl<'a, P: Platform> Session<'a, P> {
             self.p.observe(&followed);
             self.st.observed = followed;
         }
+        let hidden = self.p.hidden_windows(&self.st.follow.app_pids());
         let p = &mut *self.p;
-        let mut snap = Snapshot::build(&raw, &self.st.follow, key, |w| p.ax_info(w));
+        let mut snap = Snapshot::build_with(&raw, &hidden, &self.st.follow, key, |w| p.ax_info(w));
         let radii = &mut self.st.radii;
         super::chrome::measure(radii, &mut snap.windows, &raw, p, Instant::now());
+        // A minimized window keeps the corners it had on screen.
+        for w in snap.windows.iter_mut().filter(|w| w.minimized) {
+            if w.radius.is_none() {
+                w.radius = self.st.snapshot.get(w.id).and_then(|o| o.radius);
+            }
+        }
         if self.first {
             self.first = false;
             self.writer.send(&Event::Windows(windows::full(&snap)))?;
@@ -494,6 +501,7 @@ impl<'a, P: Platform> Session<'a, P> {
             input_source: h.input_source,
             data_verify: self.st.data_verify.clone(),
             accessibility: h.accessibility,
+            screen_recording: h.screen_recording,
             locked: self.p.screen_locked(),
         }))
     }
@@ -532,6 +540,7 @@ impl<'a, P: Platform> Session<'a, P> {
             Request::WindowMinimize { id } => self.window(req, id, WindowOp::Minimize),
             Request::WindowClose { id } => self.window(req, id, WindowOp::Close),
             Request::WindowFocus { id } => self.window(req, id, WindowOp::Focus),
+            Request::WindowFullScreen { id, on } => self.window(req, id, WindowOp::FullScreen(on)),
             Request::AppLaunch { path, args, env } => {
                 if busy {
                     Reply::error(req, ErrorCode::Busy, "an app already runs in the guest")
@@ -557,6 +566,7 @@ impl<'a, P: Platform> Session<'a, P> {
                     }
                 }
             }
+            Request::AppReopen => self.app_reopen(req),
             Request::AppQuit { app, force } => match self.st.follow.root {
                 None => Reply::error(req, ErrorCode::NoSuchApp, text::app_not_running(&app)),
                 Some(pid) => match self.p.quit(pid, force) {

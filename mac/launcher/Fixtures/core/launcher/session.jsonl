@@ -7,3 +7,5 @@
 {"v":1,"t":"2026-11-06T12:30:05Z","kind":"session","app":"sample-notes","home":"default","state":"stopping","phase":"saving","text":"saved 2.0 GiB"}
 {"v":1,"t":"2026-11-06T12:30:09Z","kind":"session","app":"sample-notes","home":"default","state":"stopped","text":"quit with save"}
 {"v":1,"t":"2026-11-06T13:00:00Z","kind":"session","app":"sample-mail","home":"default","state":"error","text":"session ended without a save"}
+{"v":1,"t":"2026-11-06T14:00:00Z","kind":"session","app":"sample-chat","home":"default","state":"running","text":"started under Seatbelt","backend":"seatbelt"}
+{"v":1,"t":"2026-11-06T14:20:00Z","kind":"session","app":"sample-chat","home":"default","state":"stopped","text":"the app quit","backend":"seatbelt"}
